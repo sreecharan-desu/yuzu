@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos-app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Install build tools
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+
+      - name: Build unsigned app
+        run: scripts/build.sh
+
+      - name: Zip Yuzu.app
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent dist/Yuzu.app dist/Yuzu.app.zip
+          (cd dist && shasum -a 256 Yuzu.app.zip > Yuzu.app.zip.sha256)
+          ls -lh dist/Yuzu.app.zip dist/Yuzu.app.zip.sha256
+
+      - name: Release notes from the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[.*\]: / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          # workflow_dispatch without a tag still needs something useful
+          if [ ! -s notes.md ]; then
+            echo "Ad-hoc signed Yuzu.app (not notarized). Sign and notarize locally before distributing widely." > notes.md
+          fi
+          cat notes.md
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [[ "$tag" != v* ]]; then
+            echo "workflow_dispatch on a non-tag ref; skipping release upload."
+            exit 0
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Yuzu.app.zip dist/Yuzu.app.zip.sha256 --clobber
+          else
+            gh release create "$tag" dist/Yuzu.app.zip dist/Yuzu.app.zip.sha256 \
+              --title "Yuzu ${tag#v}" --notes-file notes.md
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuzu-app-${{ github.sha }}
+          path: |
+            dist/Yuzu.app.zip
+            dist/Yuzu.app.zip.sha256
