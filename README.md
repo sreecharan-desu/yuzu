@@ -25,15 +25,7 @@ brew install ffmpeg webp exiftool
 brew install --cask libreoffice   # optional
 ```
 
-### Code signing (manual)
-
-CI ships an ad-hoc signed `.app` / `.dmg`. Developer ID signing and notarization are a manual step after you download a release build — Apple credentials are not used in GitHub Actions. Sign and notarize on a Mac with your certificates before wider distribution:
-
-```sh
-codesign --force --deep --options runtime --sign "Developer ID Application: Your Name (TEAMID)" Yuzu.app
-xcrun notarytool submit Yuzu.app.zip --apple-id YOU@example.com --team-id TEAMID --wait
-xcrun stapler staple Yuzu.app
-```
+Releases are ad-hoc signed (not notarized). Developer ID signing and notarization are a manual Mac-side step after download — details in [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Run from source
 
