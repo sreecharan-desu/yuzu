@@ -41,7 +41,8 @@ jobs:
             dist/Yuzu.dmg.sha256
 
   linux:
-    runs-on: ubuntu-latest
+    # Pin 24.04: ubuntu-latest is 26.04 and Swift 6.1.2 has no ubuntu2604 tarball yet.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
