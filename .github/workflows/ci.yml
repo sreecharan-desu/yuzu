@@ -116,13 +116,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          assets=(dist/Yuzu.dmg dist/Yuzu.dmg.sha256 dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release exists; leaving its published assets in place."
-            # attach the linux build if this release predates it
-            gh release upload "$GITHUB_REF_NAME" dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256 2>/dev/null \
-              || echo "linux assets already attached."
+            # release.yml may have created the tag release with Yuzu.app.zip already
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/Yuzu.dmg dist/Yuzu.dmg.sha256 \
-              dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256 \
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
               --title "Yuzu ${GITHUB_REF_NAME#v}" --notes-file notes.md
           fi
