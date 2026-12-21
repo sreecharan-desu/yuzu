@@ -1,7 +1,7 @@
 import Foundation
 import YuzuLinuxCore
 
-let version = "1.2.1-linux"
+let version = "\(YuzuVersion.marketing)-linux"
 let usage = """
 yuzu \(version), convert files and save the result next to the original.
 
@@ -24,20 +24,63 @@ func urls(_ args: ArraySlice<String>) -> [URL] {
     args.map { URL(fileURLWithPath: $0).standardizedFileURL }
 }
 
-/// Converts in parallel like the mac app's job runner, printing one line per file.
+/// How many files run at once. Matches the Mac job runner: office tools stay serial,
+/// media is capped, images can run a few at a time.
+func concurrency(for files: [URL]) -> Int {
+    let kinds = Set(files.map(Kind.of))
+    if kinds.contains(where: { [.document, .slides, .spreadsheet, .pdf].contains($0) }) { return 1 }
+    if kinds.contains(where: { $0 == .video || $0 == .audio }) { return 2 }
+    if kinds == [.image] { return 4 }
+    return 2
+}
+
+/// Converts with a concurrency cap, printing one line per file. Results stay in input order.
 func convertAll(_ files: [URL], to t: Target, runner: Runner) -> (ok: [URL], failed: [String]) {
-    let lock = NSLock()
-    var ok: [URL] = [], failed: [String] = []
-    DispatchQueue.concurrentPerform(iterations: files.count) { i in
-        let f = files[i]
-        do {
-            let out = try runner.convert(f, to: t)
-            lock.lock(); ok.append(out); print("saved \(out.path)"); lock.unlock()
-        } catch {
-            lock.lock(); failed.append("\(f.lastPathComponent): \(error)"); lock.unlock()
+    let board = ConvertBoard(count: files.count)
+    let width = max(1, min(concurrency(for: files), files.count))
+    let slots = DispatchSemaphore(value: width)
+    let group = DispatchGroup()
+    let pool = DispatchQueue(label: "yuzu.convert", attributes: .concurrent)
+    for (i, f) in files.enumerated() {
+        slots.wait()
+        group.enter()
+        pool.async {
+            defer { slots.signal(); group.leave() }
+            do {
+                let out = try runner.convert(f, to: t)
+                board.succeed(i, out)
+                print("saved \(out.path)")
+            } catch {
+                board.fail(i, "\(f.lastPathComponent): \(error)")
+            }
         }
     }
-    return (ok, failed)
+    group.wait()
+    return board.result()
+}
+
+final class ConvertBoard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outputs: [URL?]
+    private var errors: [String?]
+
+    init(count: Int) {
+        outputs = Array(repeating: nil, count: count)
+        errors = Array(repeating: nil, count: count)
+    }
+
+    func succeed(_ i: Int, _ url: URL) {
+        lock.lock(); outputs[i] = url; lock.unlock()
+    }
+
+    func fail(_ i: Int, _ message: String) {
+        lock.lock(); errors[i] = message; lock.unlock()
+    }
+
+    func result() -> (ok: [URL], failed: [String]) {
+        lock.lock(); defer { lock.unlock() }
+        return (outputs.compactMap { $0 }, errors.compactMap { $0 })
+    }
 }
 
 func which(_ name: String) -> String? {

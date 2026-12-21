@@ -20,7 +20,9 @@ cp linux/packaging/yuzu.desktop "$stage/share/applications/"
 cp linux/packaging/yuzu.png "$stage/share/icons/hicolor/512x512/apps/yuzu.png"
 cp linux/packaging/nautilus-script "$stage/share/yuzu/"
 cp linux/packaging/install.sh LICENSE "$stage/"
-"$stage/bin/yuzu" --version
+cli_version=$("$stage/bin/yuzu" --version)
+echo "$cli_version"
+echo "$cli_version" | grep -q "$version" || { echo "cli version '$cli_version' does not match project.yml $version"; exit 1; }
 
 tarball=dist/yuzu-$version-linux-$arch.tar.gz
 tar -C build/linux -czf "$tarball" "yuzu-$version-linux-$arch"

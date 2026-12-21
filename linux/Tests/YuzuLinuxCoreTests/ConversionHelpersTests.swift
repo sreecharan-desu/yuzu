@@ -52,6 +52,14 @@ final class MarkdownConversionTests: XCTestCase {
         XCTAssertEqual(Markdown.escape("a&b<c>\"d\""), "a&amp;b&lt;c&gt;&quot;d&quot;")
     }
 
+    func testUnsafeLinkSchemesAreDropped() {
+        XCTAssertEqual(Markdown.inline("[x](javascript:alert)"), "<a href=\"#\">x</a>")
+        XCTAssertEqual(Markdown.inline("[x](data:text/html,hi)"), "<a href=\"#\">x</a>")
+        XCTAssertEqual(Markdown.inline("[docs](https://example.com/a?b=1&c=2)"),
+                       "<a href=\"https://example.com/a?b=1&amp;c=2\">docs</a>")
+        XCTAssertEqual(Markdown.inline("[rel](../notes.md)"), "<a href=\"../notes.md\">rel</a>")
+    }
+
     func testDocumentToHTMLWrapper() {
         let body = Markdown.toHTML("# hi")
         let page = Native.html(title: "Report <1>", body: body)
@@ -102,6 +110,27 @@ final class OutputNamerConversionTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dest.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
         XCTAssertEqual(try Data(contentsOf: dest), Data([0x02]))
+    }
+
+    func testDottedStemAndTarGzStem() throws {
+        let dotted = dir.appendingPathComponent("my.report.pdf")
+        try Data().write(to: dotted)
+        XCTAssertEqual(OutputNamer.stem(for: dotted), "my.report")
+        XCTAssertEqual(OutputNamer.folder(for: dotted, suffix: "pages").lastPathComponent, "my.report pages")
+
+        let archive = dir.appendingPathComponent("photos.tar.gz")
+        try Data().write(to: archive)
+        XCTAssertEqual(OutputNamer.stem(for: archive), "photos")
+        XCTAssertEqual(OutputNamer.destination(for: archive, ext: "zip").lastPathComponent, "photos.zip")
+    }
+
+    func testFolderReservationAvoidsParallelCollision() throws {
+        let src = dir.appendingPathComponent("deck.pptx")
+        try Data().write(to: src)
+        let a = OutputNamer.folder(for: src, suffix: "slides")
+        let b = OutputNamer.folder(for: src, suffix: "slides")
+        XCTAssertEqual(a.lastPathComponent, "deck slides")
+        XCTAssertEqual(b.lastPathComponent, "deck slides 2")
     }
 }
 
@@ -162,5 +191,19 @@ final class SpreadsheetConversionTests: XCTestCase {
         let text = try String(contentsOf: dest, encoding: .utf8)
         XCTAssertTrue(text.hasPrefix("WEBVTT\n"))
         XCTAssertTrue(text.contains("00:00:01.000 --> 00:00:02.000"))
+    }
+
+    func testMarkdownToHTMLWritesSidecar() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-md-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("notes.md")
+        try "# Title\n\nHello **world**.\n".write(to: src, atomically: true, encoding: .utf8)
+        let dest = dir.appendingPathComponent("notes.html")
+        try Native.convert(src, to: .html, dest: dest)
+        let html = try String(contentsOf: dest, encoding: .utf8)
+        XCTAssertTrue(html.contains("<title>notes</title>"))
+        XCTAssertTrue(html.contains("<h1>Title</h1>"))
+        XCTAssertTrue(html.contains("<strong>world</strong>"))
     }
 }

@@ -13,6 +13,7 @@ enum AsyncBridge {
             done.signal()
         }
         done.wait()
-        return try box.value!.get()
+        guard let value = box.value else { throw YuzuError.tool("Background work finished without a result.") }
+        return try value.get()
     }
 }

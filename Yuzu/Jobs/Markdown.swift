@@ -84,11 +84,26 @@ enum Markdown {
         }
         text = escape(text)
         text = text.replacing(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/) { m in String(m.1) }
-        text = text.replacing(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/) { m in "<a href=\"\(m.2)\">\(m.1)</a>" }
+        text = text.replacing(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/) { m in "<a href=\"\(safeHref(String(m.2)))\">\(m.1)</a>" }
         text = text.replacing(/\*\*(.+?)\*\*|__(.+?)__/) { m in "<strong>\(m.1 ?? m.2 ?? "")</strong>" }
         text = sub(text, #"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)"#, "<em>$1</em>")
         text = sub(text, #"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)"#, "<em>$1</em>")
         text = text.replacing(/\u{1}(\d+)\u{2}/) { m in spans[Int(m.1) ?? 0] }
         return text
+    }
+
+    /// Keep http(s), mailto, and relative links. Drop javascript:, data:, and other schemes.
+    static func safeHref(_ escaped: String) -> String {
+        let raw = escaped
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = raw.lowercased()
+        let allowed = lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:")
+            || lower.hasPrefix("/") || lower.hasPrefix("#") || lower.hasPrefix("./") || lower.hasPrefix("../")
+            || !lower.contains(":")
+        return allowed ? escape(raw) : "#"
     }
 }

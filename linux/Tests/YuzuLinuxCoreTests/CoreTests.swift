@@ -120,6 +120,16 @@ final class NativeTests: XCTestCase {
         XCTAssertEqual(OutputNamer.destination(for: src, ext: "jpg").lastPathComponent, "photo 3.jpg")
         XCTAssertEqual(OutputNamer.destination(for: src, ext: "png").lastPathComponent, "photo 2.png")
     }
+
+    func testVersionMatchesProjectFile() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let yml = try String(contentsOf: root.appendingPathComponent("project.yml"), encoding: .utf8)
+        XCTAssertTrue(yml.contains("MARKETING_VERSION: \"\(YuzuVersion.marketing)\""), yml)
+    }
 }
 
 final class RunnerTests: XCTestCase {

@@ -31,7 +31,7 @@ public struct Runner: Sendable {
         }
     }
 
-    func run(_ c: Command) throws {
+    func run(_ c: Command, timeout: TimeInterval = 600) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: c.tool)
         p.arguments = c.args
@@ -41,8 +41,19 @@ public struct Runner: Sendable {
         p.standardOutput = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
         try p.run()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            p.waitUntilExit()
+            group.leave()
+        }
+        if group.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            _ = group.wait(timeout: .now() + 5)
+            if p.isRunning { p.interrupt() }
+            throw PlanError.failed("\((c.tool as NSString).lastPathComponent) took too long and was stopped")
+        }
         let data = err.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
         guard p.terminationStatus == 0 else {
             let msg = String(decoding: data, as: UTF8.self).split(separator: "\n").suffix(3).joined(separator: " ")
             throw PlanError.failed("\((c.tool as NSString).lastPathComponent) failed: \(msg)")
@@ -82,21 +93,28 @@ public enum Native {
         "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>\(Markdown.escape(title))</title></head><body>\n\(body)\n</body></html>\n"
     }
 
-    /// CSV and TSV swap that respects quoted fields.
+    /// RFC 4180 parser (quotes, doubled quotes, embedded separators and newlines).
     public static func parseRows(_ text: String, delimiter: Character) -> [[String]] {
-        var rows: [[String]] = [], row: [String] = [], field = "", quoted = false
-        var it = Array(text.replacingOccurrences(of: "\r\n", with: "\n")).makeIterator()
-        var pending: Character? = nil
-        while let c = pending ?? it.next() {
-            pending = nil
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        var chars = text.hasPrefix("\u{FEFF}") ? Substring(text.dropFirst()) : Substring(text)
+        while let c = chars.first {
+            chars = chars.dropFirst()
             if quoted {
                 if c == "\"" {
-                    if let n = it.next() { if n == "\"" { field.append("\"") } else { quoted = false; pending = n } } else { quoted = false }
+                    if chars.first == "\"" { field.append("\""); chars = chars.dropFirst() } else { quoted = false }
                 } else { field.append(c) }
-            } else if c == "\"" { quoted = true }
-            else if c == delimiter { row.append(field); field = "" }
-            else if c == "\n" { row.append(field); rows.append(row); row = []; field = "" }
-            else { field.append(c) }
+            } else if c == "\"" && field.isEmpty {
+                quoted = true
+            } else if c == delimiter {
+                row.append(field); field = ""
+            } else if c == "\n" || c == "\r\n" || c == "\r" {
+                row.append(field); rows.append(row); row = []; field = ""
+            } else {
+                field.append(c)
+            }
         }
         if !field.isEmpty || !row.isEmpty { row.append(field); rows.append(row) }
         return rows
