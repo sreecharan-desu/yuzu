@@ -1,16 +1,47 @@
-# yuzu
+# Yuzu
 
 [![CI](https://github.com/sreecharan-desu/yuzu/actions/workflows/ci.yml/badge.svg)](https://github.com/sreecharan-desu/yuzu/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/github/v/release/sreecharan-desu/yuzu)](https://github.com/sreecharan-desu/yuzu/releases)
 
-Native macOS menu bar app that converts, edits, and acts on files at the pointer — drag a file, tap a key, drop on what you want. Live site: [yuzu-blush.vercel.app](https://yuzu-blush.vercel.app)
+Yuzu is a native macOS menu bar app for converting and acting on files at the pointer. Drag a file, tap a modifier key, and drop onto a ring option. The result is saved next to the original and never overwrites an existing file.
+
+A Linux command-line build shares the same naming, Markdown, subtitle, and CSV helpers. Site: [yuzu-blush.vercel.app](https://yuzu-blush.vercel.app)
 
 <p align="center">
   <img src="docs/hero.jpg" width="100%" alt="Yuzu convert ring open under the pointer">
 </p>
 
-## Install
+## Features
+
+- Convert ring (Shift): images, video, audio, documents, slides, sheets, subtitles, and archives
+- Tools ring (Command): compress, crop, annotate, redact, add background, metadata, QR, PDF, and media tools
+- Actions ring (Control): AirDrop, Float, Copy, Copy Path, Move, Open in Terminal
+- Float shelf that parks on a screen edge and lets files be dragged back out
+- Local processing only: no network calls, analytics, or bundled converters
+- Optional helpers: ffmpeg, cwebp, exiftool, LibreOffice on the Mac; ffmpeg, ImageMagick, Pandoc, LibreOffice, and Poppler on Linux
+
+## Layout
+
+```
+Yuzu/                 macOS app (AppKit, SwiftUI)
+  App/                menu bar, login item, welcome window
+  Catalog/            file kinds, convert targets, tools
+  Drag/               global file-drag monitor
+  Wheel/              ring UI and thumbnails
+  Jobs/               conversion engines and output naming
+  Tools/              tool panels
+  Float/              shelf window
+linux/                Linux CLI, core library, tests, packaging
+scripts/              Mac and Linux build, disk image, fixtures
+docs/                 screenshots, signing notes, Linux notes
+project.yml           XcodeGen project for the Mac app
+Package.swift         SwiftPM package for the Linux CLI
+```
+
+`linux/Sources/YuzuLinuxCore/Shared/` contains symlinks to `Yuzu/Jobs/Markdown.swift` and `Yuzu/Jobs/OutputNamer.swift`. Those files import Foundation only, so the Mac app and the Linux build compile the same sources.
+
+## Install (macOS)
 
 1. Download **Yuzu.dmg** or **Yuzu.app.zip** from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest).
 2. Open the disk image and drag **Yuzu** into Applications, or unzip and move **Yuzu.app** there.
@@ -18,16 +49,30 @@ Native macOS menu bar app that converts, edits, and acts on files at the pointer
    - **System Settings → Privacy & Security**, find the Yuzu message, click **Open Anyway**, or
    - Right-click Yuzu → **Open** → **Open**.
 
-Optional helpers for video, WebP, and office formats:
+Optional helpers:
 
 ```sh
 brew install ffmpeg webp exiftool
 brew install --cask libreoffice   # optional
 ```
 
-Releases are ad-hoc signed (not notarized). Developer ID signing and notarization are a manual Mac-side step after download — details in [docs/SIGNING.md](docs/SIGNING.md).
+Developer ID signing and notarization are a manual Mac-side step after download. See [docs/SIGNING.md](docs/SIGNING.md).
 
-## Run from source
+## Install (Linux)
+
+Download the tar.gz or `.deb` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). From the unpacked tar.gz:
+
+```sh
+./install.sh
+yuzu doctor
+yuzu convert photo.png --to webp
+```
+
+Details: [docs/linux.md](docs/linux.md).
+
+## Build from source
+
+### macOS
 
 Needs macOS 13+, Xcode 26+, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
@@ -45,22 +90,36 @@ brew install create-dmg
 scripts/make-dmg.sh       # dist/Yuzu.dmg
 ```
 
-## Stack
+### Linux
 
-- Swift / AppKit (macOS 13+, universal arm64 + x86_64)
-- XcodeGen (`project.yml`) for the Mac app
-- Swift Package Manager (`Package.swift`) for the Linux CLI sharing Foundation-only helpers from `Yuzu/Jobs`
-- ImageIO, AVFoundation, PDFKit, Vision; optional ffmpeg, cwebp, LibreOffice
+Needs a Swift 6 toolchain.
+
+```sh
+swift test
+scripts/build-linux.sh    # dist/yuzu-<version>-linux-<arch>.tar.gz and a .deb
+```
+
+## Usage
+
+On the Mac, drag one or more files and tap the shortcut for Convert, Tools, or Actions. Settings holds the shortcut recorder, launch at login, and helper status.
+
+On Linux:
+
+```sh
+yuzu targets file.heic
+yuzu convert *.srt --to vtt
+yuzu pick *.png            # zenity or kdialog
+```
 
 ## Tests
 
-Linux core tests cover catalog routing, subtitle parse/render, CSV/TSV helpers, Markdown → HTML, and `OutputNamer` collision avoidance:
+Linux core tests cover catalog routing, subtitle parse/render, CSV/TSV helpers, Markdown → HTML, output naming, and a few end-to-end native conversions:
 
 ```sh
 swift test
 ```
 
-CI runs them on Ubuntu (`scripts/build-linux.sh`) and builds the Mac app on macOS runners. Tag pushes (`v*`) also run [`.github/workflows/release.yml`](.github/workflows/release.yml), which attaches `Yuzu.app.zip` to the GitHub Release.
+CI builds the Mac app on `macos-latest` and runs the Linux tests, package, and a subtitle smoke conversion on Ubuntu 24.04. Tag pushes (`v*`) also run [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ## License
 

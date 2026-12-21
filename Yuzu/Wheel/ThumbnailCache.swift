@@ -32,13 +32,13 @@ final class ThumbnailCache {
                                                scale: NSScreen.main?.backingScaleFactor ?? 2,
                                                representationTypes: .thumbnail)
         let ks = k as String
+        let path = url.path
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
-            let img = rep?.nsImage
+            let img = rep?.nsImage ?? NSWorkspace.shared.icon(forFile: path)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     let k = ks as NSString
                     let cbs = self.waiting.removeValue(forKey: k) ?? []
-                    guard let img else { return }
                     self.cache.setObject(img, forKey: k)
                     cbs.forEach { $0(img) }
                 }

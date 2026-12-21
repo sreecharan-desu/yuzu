@@ -94,6 +94,6 @@ swift with no tools at all. `yuzu doctor` lists what was found.
 - iWork formats (pages, keynote, numbers) are mac only. heic input needs an imagemagick built with
   libheif. pdf to docx goes through libreoffice and is rough. pdf to pptx, xlsx, epub and md are not
   offered.
-- the release binary needs glibc at least as new as the ci runner's (ubuntu-latest). older distros
+- the release binary needs glibc at least as new as the CI runner's (ubuntu 24.04). older distros
   should build from source.
 - not tested on arm64 linux yet; ci builds x86_64 only.

@@ -6,9 +6,26 @@ import PDFKit
 import AVFoundation
 
 let args = CommandLine.arguments
-let tsv = try! String(contentsOfFile: args[1], encoding: .utf8)
+guard args.count > 1 else {
+    fputs("usage: swift scripts/validate.swift build/batch.tsv [report.tsv]\n", stderr)
+    exit(2)
+}
+guard let tsv = try? String(contentsOfFile: args[1], encoding: .utf8) else {
+    fputs("could not read \(args[1])\n", stderr)
+    exit(1)
+}
 let outPath = args.count > 2 ? args[2] : "build/validate.tsv"
 let fm = FileManager.default
+
+func which(_ name: String) -> String? {
+    let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+    for dir in dirs {
+        let path = (dir as NSString).appendingPathComponent(name)
+        if fm.isExecutableFile(atPath: path) { return path }
+    }
+    return nil
+}
 
 func sh(_ cmd: String, _ a: [String]) -> (Int32, String) {
     let p = Process(); p.executableURL = URL(fileURLWithPath: cmd); p.arguments = a
@@ -26,7 +43,8 @@ func image(_ p: String) -> String? {
     return "\(w)x\(h)" + (CGImageSourceGetCount(s) > 1 ? " \(CGImageSourceGetCount(s)) frames" : "")
 }
 func probe(_ p: String) -> String? {
-    let r = sh("/opt/homebrew/bin/ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "compact=p=0:nk=1", p])
+    guard let ffprobe = which("ffprobe") else { return nil }
+    let r = sh(ffprobe, ["-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "compact=p=0:nk=1", p])
     guard r.0 == 0 else { return nil }
     let lines = r.1.split(separator: "\n").map(String.init)
     guard let dur = lines.last.flatMap({ Double($0) }), dur > 0.5 else { return nil }
@@ -96,5 +114,10 @@ for line in tsv.split(separator: "\n").dropFirst() {
     if v { ok += 1 } else { bad += 1 }
     rows.append("\(c[0])\t\(c[1])\tOK\t\(v ? "PASS" : "FAIL")\t\(c[4])\t\(d)")
 }
-try! (rows.joined(separator: "\n") + "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
+do {
+    try (rows.joined(separator: "\n") + "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
+} catch {
+    fputs("could not write \(outPath): \(error)\n", stderr)
+    exit(1)
+}
 print("validated: \(ok) pass, \(bad) fail, \(failedJobs) job errors -> \(outPath)")

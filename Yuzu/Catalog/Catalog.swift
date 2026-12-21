@@ -293,7 +293,7 @@ enum Catalog {
                 return (Array(opts), nil)
             }
             let exts = Set(items.map { $0.pathExtension.lowercased() })
-            let sourceExt = exts.count == 1 ? exts.first! : ""
+            let sourceExt = exts.count == 1 ? (exts.first ?? "") : ""
             let opts = targets(for: fileKind, sourceExt: sourceExt).prefix(Theme.maxPetals).map { t in
                 WheelOption(id: "file.\(t.rawValue)", title: t.title, symbol: t.symbol,
                             action: .convertFile(t), note: requirementNote(t, kind: fileKind))

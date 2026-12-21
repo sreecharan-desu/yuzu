@@ -94,7 +94,7 @@ public enum Planner {
             let ext = src.pathExtension.lowercased()
             if t == .html, ["md", "markdown"].contains(ext) { return .native(.html) }
             if t == .txt, ["md", "markdown", "txt", "text"].contains(ext) { return .native(.txt) }
-            if t == .pdf || ext == "doc" || t == .odt && ext == "docx" {
+            if t == .pdf || ext == "doc" || (t == .odt && ext == "docx") {
                 guard let o = tools.office else { return .missing("soffice") }
                 return .office(officeCommand(o, s, filter: t.ext, scratch: scratch),
                                produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + "." + t.ext))
@@ -113,7 +113,12 @@ public enum Planner {
             }
             var args = [s, "-t", to, "-o", d]
             if t == .html || t == .rtf { args.insert("-s", at: 1) }
-            if t == .epub { args += ["--metadata", "title=\(src.deletingPathExtension().lastPathComponent)"] }
+            if t == .epub {
+                let title = src.deletingPathExtension().lastPathComponent
+                    .replacingOccurrences(of: "\"", with: "'")
+                    .replacingOccurrences(of: "=", with: "-")
+                args += ["--metadata", "title=\(title)"]
+            }
             return .run([Command(p, args)], produced: dest)
 
         case .slides, .spreadsheet:

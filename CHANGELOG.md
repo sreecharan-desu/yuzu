@@ -6,6 +6,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+- Single-page PDF export no longer crashes when a page fails to render.
+- Thumbnail requests complete with the Finder icon when Quick Look cannot produce a preview.
+- Markdown links with `javascript:` or `data:` URLs are not written into HTML output.
+- Output folders keep dotted names (`my.report pages`) and reserve names during parallel jobs.
+- PDF split reports a write failure instead of returning a partial folder.
+
+### Changed
+- Linux CLI version is read from the same marketing version as the Mac app.
+- Linux batch conversion uses the same concurrency caps as the Mac job runner.
+
 ### Planned
 - More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
 - Collage, video snapshot, export GIF tool, audio visualizer and trim silence.

@@ -306,7 +306,8 @@ enum ToolEngine {
             }
             guard part.pageCount > 0 else { continue }
             let label = g.count == 1 ? "page \(g[0] + 1)" : "pages \(g.first! + 1)-\(g.last! + 1)"
-            part.write(to: folder.appendingPathComponent("\(base) \(label).pdf"))
+            let dest = folder.appendingPathComponent("\(base) \(label).pdf")
+            guard part.write(to: dest) else { throw YuzuError.writeFailed(dest.lastPathComponent) }
             ctx.report(Double(i + 1) / Double(groups.count))
         }
         return folder

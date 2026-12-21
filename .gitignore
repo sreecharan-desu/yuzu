@@ -14,6 +14,14 @@ shots/
 .DS_Store
 ._*
 
-# swiftpm (linux build)
+# SwiftPM (Linux build)
 .build/
 .swiftpm/
+
+# Editor and local tooling
+.idea/
+.vscode/
+*.swp
+*~
+.cursor/
+.claude/

@@ -112,6 +112,7 @@ enum PDFEngine {
             guard CGImageDestinationFinalize(d) else { throw YuzuError.writeFailed(dest.lastPathComponent) }
             ctx.report(Double(i) / Double(count))
         }
-        return folder ?? single!
+        guard let out = folder ?? single else { throw YuzuError.writeFailed(src.lastPathComponent) }
+        return out
     }
 }
