@@ -31,9 +31,12 @@ scripts/build-linux.sh
 
 - `swift test` runs the Linux core tests. Those tests also compile the shared `Markdown.swift` and `OutputNamer.swift` files.
 - `scripts/make-fixtures.sh` generates one small sample file per supported format into `TestFiles/formats`.
+  LibreOffice is optional: without it the script still writes images, media, text documents, a PDF, CSV/TSV and archives, and skips slides plus xlsx/ods.
 - Launch the Mac app with `-YuzuDebugHooks YES` to enable the local test hooks used by `scripts/yuzuctl.swift`
   (for example `build/bin/yuzuctl batch dir=... out=report.tsv` runs every conversion headlessly).
 - `swift scripts/validate.swift report.tsv` opens every output with the right decoder and reports failures.
+- After `scripts/make-dmg.sh`, verify the image with `(cd dist && shasum -a 256 -c Yuzu.dmg.sha256)`.
+- `scripts/regress-macos.sh` checks the checksum format, dash-prefixed and hidden archive names, SVG and WebP conversion, and the debug `tooljob` guard.
 
 ## Pull requests
 

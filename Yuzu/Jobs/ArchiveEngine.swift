@@ -13,7 +13,8 @@ enum ArchiveEngine {
             defer { Scratch.cleanup(dir) }
             try unpack(src, into: dir, ctx: ctx)
             let items = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-                .filter { !$0.lastPathComponent.hasPrefix(".") && $0.lastPathComponent != "__MACOSX" }
+                .filter { !Self.isArchiveJunk($0.lastPathComponent) }
+            guard !items.isEmpty else { throw YuzuError.tool("The archive is empty.") }
             let dest = OutputNamer.destination(for: baseURL(src), ext: t.ext)
             try pack(items.map(\.lastPathComponent), in: dir, to: dest, format: t, ctx: ctx)
             return dest
@@ -28,6 +29,11 @@ enum ArchiveEngine {
         return dest
     }
 
+    /// Finder metadata that should not be treated as archive payload.
+    private static func isArchiveJunk(_ name: String) -> Bool {
+        name == "__MACOSX" || name == ".DS_Store" || name.hasPrefix("._")
+    }
+
     /// "photos.tar.gz" behaves as "photos" for naming.
     private static func baseURL(_ src: URL) -> URL {
         let name = src.lastPathComponent.lowercased()
@@ -38,11 +44,12 @@ enum ArchiveEngine {
         ctx.report(0.1)
         switch format {
         case .zip:
-            try ToolLocator.run("/usr/bin/zip", ["-qry", dest.path] + names + ["-x", "*.DS_Store"], ctx: ctx, env: env, cwd: dir)
+            // Info-ZIP on macOS: `-x` must come before `--`, and `--` must come after the archive name.
+            try ToolLocator.run("/usr/bin/zip", ["-qry", dest.path, "-x", "*.DS_Store", "--"] + names, ctx: ctx, env: env, cwd: dir)
         case .tar:
-            try ToolLocator.run("/usr/bin/tar", ["--no-mac-metadata", "-cf", dest.path, "-C", dir.path] + names, ctx: ctx, env: env)
+            try ToolLocator.run("/usr/bin/tar", ["--no-mac-metadata", "-cf", dest.path, "-C", dir.path, "--"] + names, ctx: ctx, env: env)
         case .tgz:
-            try ToolLocator.run("/usr/bin/tar", ["--no-mac-metadata", "-czf", dest.path, "-C", dir.path] + names, ctx: ctx, env: env)
+            try ToolLocator.run("/usr/bin/tar", ["--no-mac-metadata", "-czf", dest.path, "-C", dir.path, "--"] + names, ctx: ctx, env: env)
         default:
             throw YuzuError.unsupported("\(format.title) is not an archive format.")
         }
@@ -64,7 +71,7 @@ enum ArchiveEngine {
         try unpack(src, into: dir, ctx: ctx)
         let fm = FileManager.default
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent != "__MACOSX" && $0.lastPathComponent != ".DS_Store" }
+            .filter { !Self.isArchiveJunk($0.lastPathComponent) }
         guard !items.isEmpty else { throw YuzuError.tool("The archive is empty.") }
         let parent = src.deletingLastPathComponent()
         if items.count == 1 {

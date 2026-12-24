@@ -1,15 +1,42 @@
 #!/bin/bash
 # Builds one small test file per supported source format into TestFiles/formats.
-# Uses ffmpeg, textutil, LibreOffice (private profile) and zip/tar. Safe to re-run.
+# Uses ffmpeg, textutil, sips, LibreOffice when present (private profile) and zip/tar. Safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=TestFiles/formats
-rm -rf "$OUT"; mkdir -p "$OUT"
-FF=/opt/homebrew/bin/ffmpeg
-SO=/opt/homebrew/bin/soffice
+rm -rf "$OUT"; mkdir -p "$OUT" build
+FF=$(command -v ffmpeg || true)
+[ -n "$FF" ] || FF=/opt/homebrew/bin/ffmpeg
+SO=""
+for c in /opt/homebrew/bin/soffice /usr/local/bin/soffice /Applications/LibreOffice.app/Contents/MacOS/soffice; do
+  [ -x "$c" ] && SO=$c && break
+done
 PROFILE="file://$PWD/build/lo-fixtures-profile"
 so() { "$SO" "-env:UserInstallation=$PROFILE" --headless --norestore --nolockcheck "$@" >/dev/null 2>&1; }
 export COPYFILE_DISABLE=1
+
+# Images (synthetic; no sample photos)
+python3 - "$OUT/photo-png.png" <<'PY'
+import struct, zlib, sys, pathlib
+w = h = 32
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+raw = b''.join(b'\x00' + bytes([220, 80, 40] * w) for _ in range(h))
+ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+pathlib.Path(sys.argv[1]).write_bytes(
+    b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+PY
+sips -s format jpeg "$OUT/photo-png.png" --out "$OUT/photo-jpg.jpg" >/dev/null
+sips -s format heic "$OUT/photo-png.png" --out "$OUT/photo-heic.heic" >/dev/null
+sips -s format tiff "$OUT/photo-png.png" --out "$OUT/photo-tiff.tiff" >/dev/null
+sips -s format gif "$OUT/photo-png.png" --out "$OUT/photo-gif.gif" >/dev/null
+sips -s format bmp "$OUT/photo-png.png" --out "$OUT/photo-bmp.bmp" >/dev/null
+sips -s format avif "$OUT/photo-png.png" --out "$OUT/photo-avif.avif" >/dev/null || true
+if command -v cwebp >/dev/null; then cwebp -quiet "$OUT/photo-png.png" -o "$OUT/photo-webp.webp"; fi
+cat > "$OUT/photo-svg.svg" <<'SVG'
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#dc5028"/></svg>
+SVG
+
 
 # Video and audio (3 seconds)
 V=(-f lavfi -i testsrc2=size=640x360:rate=30:duration=3 -f lavfi -i sine=f=523:d=3)
@@ -85,26 +112,44 @@ cat > $E/OEBPS/nav.xhtml <<'X'
 X
 (cd $E && zip -X0q book.epub mimetype && zip -Xr9Dq book.epub META-INF OEBPS); mv $E/book.epub $OUT/doc-epub.epub; rm -rf $E
 
-# PDF (multi-page) via LibreOffice from a long document
+# PDF: LibreOffice when installed, otherwise a small synthetic PDF so image/text export still has a source.
 L=$(mktemp -d "$PWD/build/long.XXXX")
 { echo '<html><body><h1>Yuzu report</h1>'; for i in $(seq 1 60); do echo "<p>Paragraph $i. Yuzu juice is tart and aromatic, and the peel is used for zest, marmalade and seasoning. This line exists to fill the page.</p>"; done; echo '</body></html>'; } > $L/report.html
 textutil -convert docx $L/report.html -output $L/report.docx
-so --convert-to pdf --outdir $L $L/report.docx
-cp $L/report.pdf $OUT/report-pdf.pdf
-
-# Slides from the PDF
-so --infilter=impress_pdf_import --convert-to odp --outdir $L $L/report.pdf
-so --convert-to "pptx:Impress MS PowerPoint 2007 XML" --outdir $L $L/report.odp
-cp $L/report.odp $OUT/deck-odp.odp; cp $L/report.pptx $OUT/deck-pptx.pptx
+if [ -n "$SO" ]; then
+  so --convert-to pdf --outdir $L $L/report.docx
+  cp $L/report.pdf $OUT/report-pdf.pdf
+  so --infilter=impress_pdf_import --convert-to odp --outdir $L $L/report.pdf
+  so --convert-to "pptx:Impress MS PowerPoint 2007 XML" --outdir $L $L/report.odp
+  cp $L/report.odp $OUT/deck-odp.odp; cp $L/report.pptx $OUT/deck-pptx.pptx
+else
+  echo "LibreOffice not found; writing a synthetic PDF and skipping slides/xlsx/ods fixtures" >&2
+  swift - "$OUT/report-pdf.pdf" <<'SW'
+import AppKit
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+for i in 1...3 {
+    ctx.beginPDFPage(nil)
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    ("Yuzu fixture page \(i)" as NSString).draw(at: NSPoint(x: 72, y: 700), withAttributes: [
+        .font: NSFont.systemFont(ofSize: 24), .foregroundColor: NSColor.black])
+    ctx.endPDFPage()
+}
+ctx.closePDF()
+SW
+fi
 rm -rf $L
 
 # Spreadsheets
 printf 'fruit,origin,price,note\nyuzu,Kochi,4.50,"tart, aromatic"\nsudachi,Tokushima,3.20,"says ""zing"""\nkabosu,Oita,2.90,"two\nlines"\n' > $OUT/table-csv.csv
 printf 'fruit\torigin\tprice\nyuzu\tKochi\t4.50\nsudachi\tTokushima\t3.20\n' > $OUT/table-tsv.tsv
-S=$(mktemp -d "$PWD/build/sheet.XXXX"); cp $OUT/table-csv.csv $S/table.csv
-so --infilter=CSV:44,34,76,1 --convert-to "xlsx:Calc MS Excel 2007 XML" --outdir $S $S/table.csv
-so --infilter=CSV:44,34,76,1 --convert-to ods --outdir $S $S/table.csv
-cp $S/table.xlsx $OUT/table-xlsx.xlsx; cp $S/table.ods $OUT/table-ods.ods; rm -rf $S
+if [ -n "$SO" ]; then
+  S=$(mktemp -d "$PWD/build/sheet.XXXX"); cp $OUT/table-csv.csv $S/table.csv
+  so --infilter=CSV:44,34,76,1 --convert-to "xlsx:Calc MS Excel 2007 XML" --outdir $S $S/table.csv
+  so --infilter=CSV:44,34,76,1 --convert-to ods --outdir $S $S/table.csv
+  cp $S/table.xlsx $OUT/table-xlsx.xlsx; cp $S/table.ods $OUT/table-ods.ods; rm -rf $S
+fi
 
 # Subtitles
 printf '1\n00:00:01,000 --> 00:00:02,500\nHello from Yuzu.\n\n2\n00:00:03,000 --> 00:00:05,250\n<i>Second</i> line\nwith two rows.\n' > $OUT/subs-srt.srt
