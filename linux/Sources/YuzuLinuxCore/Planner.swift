@@ -152,6 +152,8 @@ public enum Planner {
             var filter = t.ext
             if t == .csv { filter = "csv:Text - txt - csv (StarCalc):44,34,76" }
             if t == .tsv { filter = "csv:Text - txt - csv (StarCalc):9,34,76" }
+            // LibreOffice 24.2 on Ubuntu can reject the short pptx filter for Impress sources.
+            if t == .pptx { filter = "pptx:Impress MS PowerPoint 2007 XML" }
             let producedExt = t == .tsv ? "csv" : t.ext
             return .office(officeCommand(o, s, filter: filter, scratch: scratch),
                            produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + "." + producedExt))

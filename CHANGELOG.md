@@ -21,6 +21,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Linux EPUB to PDF goes through Pandoc and LibreOffice, because LibreOffice cannot load EPUB on its own.
 - Linux image conversion fails when the helper writes a different codec than the requested suffix, including AVIF on ImageMagick 6 without an AVIF encoder.
 - Linux DOC to Markdown goes through LibreOffice HTML and Pandoc, because LibreOffice cannot export Markdown.
+- Linux ODP to PPTX passes LibreOffice the explicit Impress PowerPoint filter.
 - Single-page PDF export no longer crashes when a page fails to render.
 - Thumbnail requests complete with the Finder icon when Quick Look cannot produce a preview.
 - Markdown links with `javascript:` or `data:` URLs are not written into HTML output.

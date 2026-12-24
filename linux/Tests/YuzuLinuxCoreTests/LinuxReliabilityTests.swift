@@ -29,6 +29,15 @@ final class LinuxReliabilityTests: XCTestCase {
         XCTAssertFalse(csvCmd.args.contains(where: { $0.contains("\"") }))
     }
 
+    func testOdpToPptxUsesExplicitImpressFilter() {
+        let tools = Tools(paths: ["soffice": "/usr/bin/soffice"])
+        let step = Planner.plan(URL(fileURLWithPath: "/x/slide.odp"), to: .pptx, dest: URL(fileURLWithPath: "/x/slide.pptx"), scratch: dir, tools: tools)
+        guard case .office(let cmd, let produced) = step else { return XCTFail("\(step)") }
+        XCTAssertTrue(cmd.args.contains("pptx:Impress MS PowerPoint 2007 XML"), "\(cmd.args)")
+        XCTAssertFalse(cmd.args.contains("pptx"))
+        XCTAssertEqual(produced.lastPathComponent, "slide.pptx")
+    }
+
     func testDocToMarkdownUsesLibreOfficeThenPandoc() {
         let tools = Tools(paths: ["soffice": "/usr/bin/soffice", "pandoc": "/usr/bin/pandoc"])
         let step = Planner.plan(URL(fileURLWithPath: "/x/note.doc"), to: .md, dest: URL(fileURLWithPath: "/x/note.md"), scratch: dir, tools: tools)
