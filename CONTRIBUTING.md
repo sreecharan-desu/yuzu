@@ -23,8 +23,10 @@ open dist/Yuzu.app
 ### Linux
 
 ```sh
+sudo apt install ffmpeg imagemagick pandoc libreoffice poppler-utils zip unzip g++
 swift test
 scripts/build-linux.sh
+(cd dist && sha256sum -c yuzu-linux.sha256)
 ```
 
 ## Testing

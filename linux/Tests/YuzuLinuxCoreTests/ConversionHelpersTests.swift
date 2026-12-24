@@ -107,6 +107,7 @@ final class OutputNamerConversionTests: XCTestCase {
         try Data([0x02]).write(to: scratch)
         let dest = try OutputNamer.deliver(scratch, for: src, ext: "webp")
         XCTAssertEqual(dest.lastPathComponent, "photo.webp")
+        OutputNamer.release(dest)
         XCTAssertTrue(FileManager.default.fileExists(atPath: dest.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
         XCTAssertEqual(try Data(contentsOf: dest), Data([0x02]))

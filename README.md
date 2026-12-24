@@ -60,7 +60,13 @@ Developer ID signing and notarization are a manual Mac-side step after download.
 
 ## Install (Linux)
 
-Download the tar.gz or `.deb` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). From the unpacked tar.gz:
+Download the tar.gz or `.deb` and `yuzu-linux.sha256` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). Check the downloads from the directory that holds those files:
+
+```sh
+sha256sum -c yuzu-linux.sha256
+```
+
+From the unpacked tar.gz:
 
 ```sh
 ./install.sh
@@ -96,8 +102,10 @@ scripts/make-dmg.sh       # dist/Yuzu.dmg and dist/Yuzu.dmg.sha256
 Needs a Swift 6 toolchain.
 
 ```sh
+sudo apt install ffmpeg imagemagick pandoc libreoffice poppler-utils zip unzip g++
 swift test
-scripts/build-linux.sh    # dist/yuzu-<version>-linux-<arch>.tar.gz and a .deb
+scripts/build-linux.sh    # dist/yuzu-<version>-linux-<arch>.tar.gz, a .deb, and yuzu-linux.sha256
+(cd dist && sha256sum -c yuzu-linux.sha256)
 ```
 
 ## Usage

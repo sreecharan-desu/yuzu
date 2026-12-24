@@ -78,7 +78,7 @@ final class PlannerTests: XCTestCase {
         guard case .run(let cmds, _) = s else { return XCTFail("\(s)") }
         XCTAssertEqual(cmds[0].tool, "/usr/bin/convert")
         XCTAssertTrue(cmds[0].args.contains("remove"))
-        XCTAssertEqual(cmds[0].args.last, "/x/a.jpg")
+        XCTAssertEqual(cmds[0].args.last, "jpg:/x/a.jpg")
     }
 
     func testMissingTool() {

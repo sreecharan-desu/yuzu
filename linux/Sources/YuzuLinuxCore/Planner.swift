@@ -15,6 +15,8 @@ public enum Step: Equatable, Sendable {
     case run([Command], produced: URL)
     /// soffice writes into a folder with its own name; the file is moved into place after.
     case office(Command, produced: URL)
+    /// prep commands, then soffice. used when the source has to be rewritten first (epub to pdf).
+    case staged([Command], Command, produced: URL)
     case missing(String)
     case unsupported(String)
 }
@@ -45,7 +47,9 @@ public enum Planner {
             var args = [s + (src.pathExtension.lowercased() == "gif" && t != .gif ? "[0]" : "")]
             if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
             if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
-            return .run([Command(im, args + [d])], produced: dest)
+            // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
+            // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
+            return .run([Command(im, args + ["\(t.rawValue):\(d)"])], produced: dest)
 
         case .video, .audio:
             guard let ff = tools.path("ffmpeg") else { return .missing("ffmpeg") }
@@ -85,7 +89,7 @@ public enum Planner {
                 return .run([Command(p, [fmt, "-r", "150", s, dest.appendingPathComponent("page").path])], produced: dest)
             case .docx:
                 guard let o = tools.office else { return .missing("soffice") }
-                return .office(officeCommand(o, s, filter: "docx:\"MS Word 2007 XML\"", infilter: "writer_pdf_import", scratch: scratch),
+                return .office(officeCommand(o, s, filter: "docx:MS Word 2007 XML", infilter: "writer_pdf_import", scratch: scratch),
                                produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + ".docx"))
             default: return .unsupported("\(t.cliName) from pdf is not available on linux yet")
             }
@@ -94,6 +98,26 @@ public enum Planner {
             let ext = src.pathExtension.lowercased()
             if t == .html, ["md", "markdown"].contains(ext) { return .native(.html) }
             if t == .txt, ["md", "markdown", "txt", "text"].contains(ext) { return .native(.txt) }
+            if t == .md, ext == "doc" {
+                // LibreOffice cannot export Markdown, and Pandoc cannot read .doc. Writer HTML, then Pandoc GFM.
+                guard let o = tools.office else { return .missing("soffice") }
+                guard let p = tools.path("pandoc") else { return .missing("pandoc") }
+                let html = scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + ".html")
+                return .run([
+                    officeCommand(o, s, filter: "html", scratch: scratch),
+                    Command(p, [html.path, "-f", "html", "-t", "gfm", "-o", d]),
+                ], produced: dest)
+            }
+            if t == .pdf, ext == "epub" {
+                // LibreOffice on Ubuntu cannot load epub. Pandoc rewrites it to HTML, then Writer exports PDF.
+                guard let p = tools.path("pandoc") else { return .missing("pandoc") }
+                guard let o = tools.office else { return .missing("soffice") }
+                let html = scratch.appendingPathComponent("epub.html")
+                let produced = scratch.appendingPathComponent("epub.pdf")
+                return .staged([Command(p, [s, "-f", "epub", "-t", "html", "-s", "-o", html.path])],
+                               officeCommand(o, html.path, filter: "pdf", scratch: scratch),
+                               produced: produced)
+            }
             if t == .pdf || ext == "doc" || (t == .odt && ext == "docx") {
                 guard let o = tools.office else { return .missing("soffice") }
                 return .office(officeCommand(o, s, filter: t.ext, scratch: scratch),
@@ -126,8 +150,8 @@ public enum Planner {
             if kind == .spreadsheet, ["csv", "tsv"].contains(ext), [.csv, .tsv].contains(t) { return .native(t) }
             guard let o = tools.office else { return .missing("soffice") }
             var filter = t.ext
-            if t == .csv { filter = "csv:\"Text - txt - csv (StarCalc)\":44,34,76" }
-            if t == .tsv { filter = "csv:\"Text - txt - csv (StarCalc)\":9,34,76" }
+            if t == .csv { filter = "csv:Text - txt - csv (StarCalc):44,34,76" }
+            if t == .tsv { filter = "csv:Text - txt - csv (StarCalc):9,34,76" }
             let producedExt = t == .tsv ? "csv" : t.ext
             return .office(officeCommand(o, s, filter: filter, scratch: scratch),
                            produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + "." + producedExt))
@@ -140,20 +164,20 @@ public enum Planner {
             if t == .extract {
                 if ext.hasSuffix(".zip") {
                     guard let u = tools.path("unzip") else { return .missing("unzip") }
-                    return .run([Command(u, ["-q", s, "-d", d])], produced: dest)
+                    return .run([Command("/bin/mkdir", ["-p", "--", d]), Command(u, ["-q", "-d", d, "--", s])], produced: dest)
                 }
                 guard let tar = tools.path("tar") else { return .missing("tar") }
-                return .run([Command("/bin/mkdir", ["-p", d]), Command(tar, ["-xf", s, "-C", d])], produced: dest)
+                return .run([Command("/bin/mkdir", ["-p", "--", d]), Command(tar, ["-xf", s, "-C", d, "--no-same-owner"])], produced: dest)
             }
             // repack: extract to scratch, then pack that folder
             let inner = scratch.appendingPathComponent("x", isDirectory: true)
-            var cmds: [Command] = [Command("/bin/mkdir", ["-p", inner.path])]
+            var cmds: [Command] = [Command("/bin/mkdir", ["-p", "--", inner.path])]
             if ext.hasSuffix(".zip") {
                 guard let u = tools.path("unzip") else { return .missing("unzip") }
-                cmds.append(Command(u, ["-q", s, "-d", inner.path]))
+                cmds.append(Command(u, ["-q", "-d", inner.path, "--", s]))
             } else {
                 guard let tar = tools.path("tar") else { return .missing("tar") }
-                cmds.append(Command(tar, ["-xf", s, "-C", inner.path]))
+                cmds.append(Command(tar, ["-xf", s, "-C", inner.path, "--no-same-owner"]))
             }
             guard let pack = packCommands(folder: inner, contentsOnly: true, to: t, dest: dest, tools: tools) else { return .missing(t == .zip ? "zip" : "tar") }
             return .run(cmds + pack, produced: dest)
@@ -181,10 +205,10 @@ public enum Planner {
         switch t {
         case .zip:
             guard let z = tools.path("zip") else { return nil }
-            return [Command(z, ["-qr", "-X", dest.path, item, "-x", "*.DS_Store"], cwd: cwd)]
+            return [Command(z, ["-qr", "-X", dest.path, "-x", "*.DS_Store", "--", item], cwd: cwd)]
         case .tar, .tgz:
             guard let tar = tools.path("tar") else { return nil }
-            return [Command(tar, [t == .tgz ? "-czf" : "-cf", dest.path, item], cwd: cwd)]
+            return [Command(tar, [t == .tgz ? "-czf" : "-cf", dest.path, "--", item], cwd: cwd)]
         default: return nil
         }
     }

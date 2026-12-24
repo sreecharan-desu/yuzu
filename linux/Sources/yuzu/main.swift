@@ -21,7 +21,8 @@ func fail(_ msg: String, _ code: Int32 = 1) -> Never {
 }
 
 func urls(_ args: ArraySlice<String>) -> [URL] {
-    args.map { URL(fileURLWithPath: $0).standardizedFileURL }
+    let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    return args.filter { $0 != "--" }.map { URL(fileURLWithPath: $0, relativeTo: cwd).standardizedFileURL }
 }
 
 /// How many files run at once. Matches the Mac job runner: office tools stay serial,
@@ -117,7 +118,8 @@ case "-h", "--help", "help":
 case "doctor":
     let tools = Tools.detect()
     for name in ["ffmpeg", "magick", "convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"] {
-        if let p = tools.path(name) { print("ok       \(name)  \(p)") }
+        let found = name == "magick" ? tools.imageMagick : tools.path(name)
+        if let p = found { print("ok       \(name)  \(p)") }
         else { print("missing  \(name)" + (Tools.installHint[name].map { "  (\($0))" } ?? "")) }
     }
 
