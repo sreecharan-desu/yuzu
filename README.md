@@ -12,9 +12,10 @@ Linux and Windows command-line builds use the same naming, Markdown, subtitle, a
 
 ### macOS
 
-1. Download `Yuzu.dmg` or `Yuzu.app.zip` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest).
-2. Move **Yuzu** into Applications.
-3. Releases are ad-hoc signed, not notarized. On first launch, use **System Settings → Privacy & Security → Open Anyway**, or right-click Yuzu and choose **Open**.
+1. Download `Yuzu.dmg` or `Yuzu.app.zip` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest), plus the matching `.sha256` file.
+2. Check the download: `shasum -a 256 -c Yuzu.dmg.sha256` or `shasum -a 256 -c Yuzu.app.zip.sha256`.
+3. Move **Yuzu** into Applications.
+4. Releases are ad-hoc signed, not notarized. On first launch, use **System Settings → Privacy & Security → Open Anyway**, or right-click Yuzu and choose **Open**.
 
 Most conversions use macOS itself, including Word, Excel, PowerPoint, CSV and PDF. Optional helpers:
 
