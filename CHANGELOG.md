@@ -12,6 +12,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - SVG conversion rasterizes the drawing instead of failing in ImageIO.
 - HEIC, BMP, GIF and TIFF convert to WebP through PNG, which cwebp can read.
 - A debug `tooljob` with a missing numeric `n=` is rejected instead of crashing.
+- Linux helper runs drain stdout and stderr while the process is alive, so a noisy converter cannot deadlock.
+- Linux output names are reserved across processes, and a conversion does not follow a symlink at the output path.
+- Linux SIGINT and SIGTERM stop and reap the helper and remove scratch directories.
+- Linux pack and extract accept names that begin with `-`, and extraction refuses `../` members and symlinks that point outside the destination.
+- Linux `yuzu doctor` reports ImageMagick as available when Ubuntu's `convert` binary is present.
+- Linux PDF to DOCX and spreadsheet CSV/TSV conversions pass LibreOffice filter names without extra quotes.
+- Linux EPUB to PDF goes through Pandoc and LibreOffice, because LibreOffice cannot load EPUB on its own.
+- Linux image conversion fails when the helper writes a different codec than the requested suffix, including AVIF on ImageMagick 6 without an AVIF encoder.
+- Linux DOC to Markdown goes through LibreOffice HTML and Pandoc, because LibreOffice cannot export Markdown.
+- Linux ODP to PPTX passes LibreOffice the explicit Impress PowerPoint filter.
 - Single-page PDF export no longer crashes when a page fails to render.
 - Thumbnail requests complete with the Finder icon when Quick Look cannot produce a preview.
 - Markdown links with `javascript:` or `data:` URLs are not written into HTML output.

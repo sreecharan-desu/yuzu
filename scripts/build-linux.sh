@@ -9,6 +9,11 @@ arch=$(uname -m)
 debarch=$([ "$arch" = x86_64 ] && echo amd64 || echo arm64)
 
 [ "${1:-}" = "--skip-tests" ] || swift test
+# gold does not always search gcc's libdir; static Swift linking needs -lstdc++
+if command -v g++ >/dev/null 2>&1; then
+  gcc_lib=$(dirname "$(g++ -print-file-name=libstdc++.so)")
+  export LIBRARY_PATH="${gcc_lib}${LIBRARY_PATH:+:$LIBRARY_PATH}"
+fi
 swift build -c release --static-swift-stdlib --product yuzu
 bin=$(swift build -c release --show-bin-path)/yuzu
 strip "$bin" 2>/dev/null || true

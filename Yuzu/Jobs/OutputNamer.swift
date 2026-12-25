@@ -1,14 +1,71 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 enum OutputNamer {
     /// Names handed out in the last minute, so parallel jobs never pick the same file before either writes it.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var reserved: [String: Date] = [:]
 
+    /// True when anything exists at `url`, including a dangling symlink. `fileExists` follows links and misses those.
+    static func pathExists(_ url: URL) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0
+    }
+
+    static func isSymlink(_ url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFLNK
+    }
+
+    private static func sidecar(for url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent(".yuzu-reserve-\(url.lastPathComponent)")
+    }
+
+    private static func processAlive(_ pid: Int32) -> Bool {
+        if pid <= 0 { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    private static func sidecarTaken(_ url: URL) -> Bool {
+        let side = sidecar(for: url)
+        guard pathExists(side) else { return false }
+        guard let text = try? String(contentsOf: side, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return true }
+        if processAlive(pid) { return true }
+        try? FileManager.default.removeItem(at: side)
+        return false
+    }
+
     private static func taken(_ url: URL) -> Bool {
-        if FileManager.default.fileExists(atPath: url.path) { return true }
+        if pathExists(url) { return true }
+        if sidecarTaken(url) { return true }
         if let at = reserved[url.path], Date().timeIntervalSince(at) < 60 { return true }
         return false
+    }
+
+    /// Creates an exclusive sidecar so another process cannot claim the same output name.
+    @discardableResult
+    private static func claim(_ url: URL) -> Bool {
+        let side = sidecar(for: url)
+        let fd = open(side.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+        guard fd >= 0 else { return false }
+        let pid = "\(getpid())\n"
+        _ = pid.withCString { write(fd, $0, strlen($0)) }
+        close(fd)
+        return true
+    }
+
+
+    /// Drops the cross-process reservation for `url` after the output is written or the job fails.
+    static func release(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        reserved.removeValue(forKey: url.path)
+        try? FileManager.default.removeItem(at: sidecar(for: url))
     }
 
     /// A destination next to `source` that never overwrites anything.
@@ -20,12 +77,17 @@ enum OutputNamer {
         let label = suffix.map { "\(base) \($0)" } ?? base
         var candidate = dir.appendingPathComponent(label).appendingPathExtension(ext)
         var n = 2
-        while taken(candidate) || candidate.standardizedFileURL == source.standardizedFileURL {
-            candidate = dir.appendingPathComponent("\(label) \(n)").appendingPathExtension(ext)
-            n += 1
+        while true {
+            if taken(candidate) || candidate.standardizedFileURL == source.standardizedFileURL {
+                candidate = dir.appendingPathComponent("\(label) \(n)").appendingPathExtension(ext)
+                n += 1
+                continue
+            }
+            if claim(candidate) {
+                reserved[candidate.path] = Date()
+                return candidate
+            }
         }
-        reserved[candidate.path] = Date()
-        return candidate
     }
 }
 
@@ -48,18 +110,25 @@ extension OutputNamer {
         let base = stem(for: source)
         var candidate = dir.appendingPathComponent("\(base) \(suffix)", isDirectory: true)
         var n = 2
-        while taken(candidate) {
-            candidate = dir.appendingPathComponent("\(base) \(suffix) \(n)", isDirectory: true)
-            n += 1
+        while true {
+            if taken(candidate) {
+                candidate = dir.appendingPathComponent("\(base) \(suffix) \(n)", isDirectory: true)
+                n += 1
+                continue
+            }
+            if claim(candidate) {
+                reserved[candidate.path] = Date()
+                return candidate
+            }
         }
-        reserved[candidate.path] = Date()
-        return candidate
     }
 
     /// Moves a finished scratch file into place next to the source, never overwriting.
     static func deliver(_ produced: URL, for source: URL, ext: String) throws -> URL {
         let dest = destination(for: source, ext: ext)
+        if pathExists(dest) { throw CocoaError(.fileWriteFileExists) }
         try FileManager.default.moveItem(at: produced, to: dest)
+        release(dest)
         return dest
     }
 }

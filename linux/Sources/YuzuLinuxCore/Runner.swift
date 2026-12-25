@@ -1,4 +1,79 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
+
+/// Tracks helpers and scratch folders so SIGINT can stop them and clean up.
+final class JobControl: @unchecked Sendable {
+    static let shared = JobControl()
+    private let lock = NSLock()
+    private var processes: [Process] = []
+    private var scratches: [URL] = []
+    private var sources: [DispatchSourceSignal] = []
+    private var installed = false
+    private(set) var cancelled = false
+
+    func install() {
+        lock.lock(); defer { lock.unlock() }
+        guard !installed else { return }
+        installed = true
+        signal(SIGINT, SIG_IGN)
+        signal(SIGTERM, SIG_IGN)
+        let intSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+        intSrc.setEventHandler { JobControl.shared.cancelAndExit(130) }
+        termSrc.setEventHandler { JobControl.shared.cancelAndExit(143) }
+        intSrc.resume()
+        termSrc.resume()
+        sources = [intSrc, termSrc]
+    }
+
+    func add(scratch: URL) {
+        lock.lock(); scratches.append(scratch); lock.unlock()
+    }
+
+    func remove(scratch: URL) {
+        lock.lock(); scratches.removeAll { $0 == scratch }; lock.unlock()
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    func track(_ process: Process) {
+        lock.lock(); processes.append(process); lock.unlock()
+    }
+
+    func untrack(_ process: Process) {
+        lock.lock(); processes.removeAll { $0 === process }; lock.unlock()
+    }
+
+    func cancelAndExit(_ code: Int32) -> Never {
+        lock.lock()
+        cancelled = true
+        let procs = processes
+        let dirs = scratches
+        lock.unlock()
+        for p in procs { Self.stop(p) }
+        for p in procs {
+            let deadline = Date().addingTimeInterval(2)
+            while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+            if p.isRunning { Self.killGroup(p, SIGKILL) }
+            p.waitUntilExit()
+        }
+        for dir in dirs { try? FileManager.default.removeItem(at: dir) }
+        exit(code)
+    }
+
+    static func stop(_ p: Process) {
+        killGroup(p, SIGTERM)
+        if p.isRunning { p.terminate() }
+    }
+
+    static func killGroup(_ p: Process, _ sig: Int32) {
+        let pid = p.processIdentifier
+        guard pid > 0 else { return }
+        _ = kill(-pid, sig)
+        _ = kill(pid, sig)
+    }
+}
 
 /// Runs one conversion end to end and returns where the result was saved.
 public struct Runner: Sendable {
@@ -6,64 +81,178 @@ public struct Runner: Sendable {
     public init(tools: Tools = .detect()) { self.tools = tools }
 
     public func convert(_ src: URL, to t: Target) throws -> URL {
+        JobControl.shared.install()
         guard FileManager.default.isReadableFile(atPath: src.path) else { throw PlanError.unreadable(src.lastPathComponent) }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
+        JobControl.shared.add(scratch: scratch)
+        defer {
+            JobControl.shared.remove(scratch: scratch)
+        }
         let dest = Planner.destination(for: src, to: t)
+        defer { OutputNamer.release(dest) }
 
-        switch Planner.plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
-        case .unsupported(let why): throw PlanError.unsupported(why)
-        case .missing(let tool): throw PlanError.missingTool(tool)
-        case .native(let target):
-            try Native.convert(src, to: target, dest: dest)
-            return dest
-        case .run(let cmds, let produced):
-            if t == .pngPages || t == .jpgPages { try FileManager.default.createDirectory(at: produced, withIntermediateDirectories: true) }
-            do { for c in cmds { try run(c) } } catch { try? FileManager.default.removeItem(at: produced); throw error }
-            guard FileManager.default.fileExists(atPath: produced.path) else { throw PlanError.failed("no output was written") }
-            return produced
-        case .office(let cmd, let produced):
-            try run(cmd)
-            guard FileManager.default.fileExists(atPath: produced.path) else { throw PlanError.failed("libreoffice wrote no output") }
-            try FileManager.default.moveItem(at: produced, to: dest)
-            return dest
+        if Kind.of(src) == .archive {
+            try ArchiveSafety.rejectUnsafeMembers(in: src, tools: tools)
+        }
+
+        do {
+            switch Planner.plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
+            case .unsupported(let why): throw PlanError.unsupported(why)
+            case .missing(let tool): throw PlanError.missingTool(tool)
+            case .native(let target):
+                try refuseSymlink(dest)
+                try Native.convert(src, to: target, dest: dest)
+                try refuseEscapingOutput(dest, beside: src)
+                return dest
+            case .run(let cmds, let produced):
+                if t == .pngPages || t == .jpgPages { try FileManager.default.createDirectory(at: produced, withIntermediateDirectories: true) }
+                do { for c in cmds { try run(c) } } catch { try? FileManager.default.removeItem(at: produced); throw error }
+                guard FileManager.default.fileExists(atPath: produced.path) else { throw PlanError.failed("no output was written") }
+                if t == .extract || Kind.of(src) == .archive && t == .extract {
+                    try ArchiveSafety.verifyExtractedTree(at: produced)
+                }
+                try verifyOutput(produced, target: t, beside: src)
+                return produced
+            case .office(let cmd, let produced):
+                try runOffice(cmd, produced: produced)
+                try FileManager.default.moveItem(at: produced, to: dest)
+                try verifyOutput(dest, target: t, beside: src)
+                return dest
+            case .staged(let prep, let cmd, let produced):
+                for c in prep { try run(c) }
+                try runOffice(cmd, produced: produced)
+                try FileManager.default.moveItem(at: produced, to: dest)
+                try verifyOutput(dest, target: t, beside: src)
+                return dest
+            }
+        } catch {
+            if OutputNamer.pathExists(dest), !OutputNamer.isSymlink(dest) {
+                // leave a finished file; remove a partial write we created at dest
+            }
+            throw error
         }
     }
 
-    func run(_ c: Command, timeout: TimeInterval = 600) throws {
+    func runOffice(_ cmd: Command, produced: URL) throws {
+        let log = try run(cmd, allowNonZero: true)
+        let combined = (log.stdout + "\n" + log.stderr)
+        if !FileManager.default.fileExists(atPath: produced.path) {
+            let msg = combined.split(separator: "\n").suffix(4).joined(separator: " ")
+            throw PlanError.failed(msg.isEmpty ? "libreoffice wrote no output" : "libreoffice wrote no output: \(msg)")
+        }
+        if combined.contains("Error:") {
+            try? FileManager.default.removeItem(at: produced)
+            let msg = combined.split(separator: "\n").filter { $0.contains("Error:") }.suffix(3).joined(separator: " ")
+            throw PlanError.failed("libreoffice failed: \(msg)")
+        }
+    }
+
+    @discardableResult
+    func run(_ c: Command, timeout: TimeInterval = 600, allowNonZero: Bool = false) throws -> (stdout: String, stderr: String) {
+        JobControl.shared.install()
+        if JobControl.shared.cancelled { throw PlanError.failed("cancelled") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: c.tool)
         p.arguments = c.args
         if let cwd = c.cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
-        let err = Pipe()
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
         p.standardError = err
-        p.standardOutput = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
         try p.run()
-        let group = DispatchGroup()
-        group.enter()
+        let pid = p.processIdentifier
+        if pid > 0 { _ = setpgid(pid, pid) }
+        JobControl.shared.track(p)
+        defer { JobControl.shared.untrack(p) }
+
+        let outBox = DataBox(), errBox = DataBox()
+        let readers = DispatchGroup()
+        readers.enter()
+        DispatchQueue.global(qos: .utility).async {
+            outBox.data = out.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+        readers.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errBox.data = err.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+
+        let waiter = DispatchGroup()
+        waiter.enter()
         DispatchQueue.global(qos: .utility).async {
             p.waitUntilExit()
-            group.leave()
+            waiter.leave()
         }
-        if group.wait(timeout: .now() + timeout) == .timedOut {
-            p.terminate()
-            _ = group.wait(timeout: .now() + 5)
-            if p.isRunning { p.interrupt() }
+        if waiter.wait(timeout: .now() + timeout) == .timedOut {
+            JobControl.stop(p)
+            _ = waiter.wait(timeout: .now() + 5)
+            if p.isRunning { JobControl.killGroup(p, SIGKILL) }
+            _ = readers.wait(timeout: .now() + 2)
             throw PlanError.failed("\((c.tool as NSString).lastPathComponent) took too long and was stopped")
         }
-        let data = err.fileHandleForReading.readDataToEndOfFile()
-        guard p.terminationStatus == 0 else {
-            let msg = String(decoding: data, as: UTF8.self).split(separator: "\n").suffix(3).joined(separator: " ")
-            throw PlanError.failed("\((c.tool as NSString).lastPathComponent) failed: \(msg)")
+        _ = readers.wait(timeout: .now() + 30)
+        let stdout = String(decoding: outBox.data, as: UTF8.self)
+        let stderr = String(decoding: errBox.data, as: UTF8.self)
+        if JobControl.shared.cancelled { throw PlanError.failed("cancelled") }
+        if !allowNonZero {
+            guard p.terminationStatus == 0 else {
+                let msg = (stderr + "\n" + stdout).split(separator: "\n").suffix(3).joined(separator: " ")
+                throw PlanError.failed("\((c.tool as NSString).lastPathComponent) failed: \(msg)")
+            }
+        }
+        return (stdout, stderr)
+    }
+
+    private func refuseSymlink(_ dest: URL) throws {
+        if OutputNamer.isSymlink(dest) {
+            throw PlanError.failed("refusing to write through a symlink at \(dest.lastPathComponent)")
         }
     }
+
+    private func refuseEscapingOutput(_ dest: URL, beside src: URL) throws {
+        let folder = src.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        let written = dest.resolvingSymlinksInPath().standardizedFileURL.path
+        if written != folder && !written.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") {
+            try? FileManager.default.removeItem(at: dest)
+            throw PlanError.failed("output path resolved outside the source folder")
+        }
+    }
+
+    private func verifyOutput(_ produced: URL, target: Target, beside src: URL) throws {
+        try refuseEscapingOutput(produced, beside: src)
+        if target == .pngPages || target == .jpgPages {
+            let files = (try? FileManager.default.contentsOfDirectory(at: produced, includingPropertiesForKeys: nil)) ?? []
+            guard let first = files.first(where: { ["png", "jpg", "jpeg"].contains($0.pathExtension.lowercased()) }) else {
+                throw PlanError.failed("no page images were written")
+            }
+            if !FormatCheck.matches(first, target: target) {
+                throw PlanError.failed("page image is not \(target.cliName)")
+            }
+            return
+        }
+        if target == .extract { return }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: produced.path, isDirectory: &isDir), isDir.boolValue { return }
+        if !FormatCheck.matches(produced, target: target) {
+            let got = FormatCheck.describe(produced)
+            try? FileManager.default.removeItem(at: produced)
+            throw PlanError.failed("helper wrote \(got) data, not \(target.cliName)")
+        }
+    }
+}
+
+final class DataBox: @unchecked Sendable {
+    var data = Data()
 }
 
 /// Conversions done in swift without external tools.
 public enum Native {
     public static func convert(_ src: URL, to t: Target, dest: URL) throws {
+        if OutputNamer.isSymlink(dest) {
+            throw PlanError.failed("refusing to write through a symlink at \(dest.lastPathComponent)")
+        }
         let text = try readText(src)
         let out: String
         switch Kind.of(src) {
@@ -79,7 +268,31 @@ public enum Native {
             out = swapDelimiter(text, from: src.pathExtension.lowercased() == "tsv" ? "\t" : ",", to: t == .tsv ? "\t" : ",")
         default: throw PlanError.unsupported("no built in conversion for \(t.cliName)")
         }
-        try out.write(to: dest, atomically: true, encoding: .utf8)
+        try writeNewFile(out, to: dest)
+    }
+
+    /// Writes a new file without following a symlink at `dest`.
+    static func writeNewFile(_ text: String, to dest: URL) throws {
+        if OutputNamer.pathExists(dest) {
+            throw PlanError.failed("\(dest.lastPathComponent) already exists")
+        }
+        let tmp = dest.deletingLastPathComponent().appendingPathComponent(".yuzu-write-\(UUID().uuidString)")
+        try text.write(to: tmp, atomically: true, encoding: .utf8)
+        do {
+            // link fails if dest appeared, including as a symlink, so two processes cannot clobber one name.
+        if link(tmp.path, dest.path) != 0 {
+            try? FileManager.default.removeItem(at: tmp)
+            throw PlanError.failed("\(dest.lastPathComponent) already exists")
+        }
+        try? FileManager.default.removeItem(at: tmp)
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            throw error
+        }
+        if OutputNamer.isSymlink(dest) {
+            try? FileManager.default.removeItem(at: dest)
+            throw PlanError.failed("refusing to write through a symlink at \(dest.lastPathComponent)")
+        }
     }
 
     static func readText(_ url: URL) throws -> String {
