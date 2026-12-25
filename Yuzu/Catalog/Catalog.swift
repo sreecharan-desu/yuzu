@@ -248,7 +248,7 @@ enum Catalog {
     }
 
     /// Tool notes for a target so the petal can say what it relies on.
-    static func requirementNote(_ t: Target, kind: FileKind) -> String? {
+    static func requirementNote(_ t: Target, kind: FileKind, sourceExt: String = "") -> String? {
         if let app = t.iWorkApp {
             return FileManager.default.fileExists(atPath: "/Applications/\(app).app") ? "via \(app)" : "Needs \(app)"
         }
@@ -256,14 +256,25 @@ enum Catalog {
         case .video, .audio:
             if ToolLocator.ffmpeg == nil, ![.mov, .mp4, .m4a].contains(t) { return "Needs ffmpeg" }
         case .slides:
-            if ToolLocator.soffice == nil { return "Needs LibreOffice" }
+            if sourceExt == "ppt", ToolLocator.soffice == nil { return "Needs LibreOffice" }
+            if sourceExt == "key", ToolLocator.soffice == nil,
+               !FileManager.default.fileExists(atPath: "/Applications/Keynote.app") { return "Needs Keynote" }
         case .spreadsheet:
-            if ToolLocator.soffice == nil, !(t == .csv || t == .tsv) { return "Needs LibreOffice" }
-        case .pdf:
-            if ToolLocator.soffice == nil, [.pptx, .xlsx].contains(t) { return "Needs LibreOffice" }
+            if sourceExt == "xls", ToolLocator.soffice == nil { return "Needs LibreOffice" }
+            if sourceExt == "numbers", ToolLocator.soffice == nil,
+               !FileManager.default.fileExists(atPath: "/Applications/Numbers.app") { return "Needs Numbers" }
+        case .document:
+            if sourceExt == "pages", ToolLocator.soffice == nil,
+               !FileManager.default.fileExists(atPath: "/Applications/Pages.app") { return "Preview only" }
         default: break
         }
         return nil
+    }
+
+    /// Options that cannot run on this Mac stay visible, but the ring will not drop onto them.
+    static func isEnabled(note: String?) -> Bool {
+        guard let note else { return true }
+        return !note.hasPrefix("Needs ")
     }
 
     /// Returns options for the wheel, or a message explaining why there are none.
@@ -295,8 +306,9 @@ enum Catalog {
             let exts = Set(items.map { $0.pathExtension.lowercased() })
             let sourceExt = exts.count == 1 ? (exts.first ?? "") : ""
             let opts = targets(for: fileKind, sourceExt: sourceExt).prefix(Theme.maxPetals).map { t in
-                WheelOption(id: "file.\(t.rawValue)", title: t.title, symbol: t.symbol,
-                            action: .convertFile(t), note: requirementNote(t, kind: fileKind))
+                let note = requirementNote(t, kind: fileKind, sourceExt: sourceExt)
+                return WheelOption(id: "file.\(t.rawValue)", title: t.title, symbol: t.symbol,
+                                   action: .convertFile(t), enabled: isEnabled(note: note), note: note)
             }
             return (Array(opts), opts.isEmpty ? "No formats yet" : nil)
 

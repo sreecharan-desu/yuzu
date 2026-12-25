@@ -26,27 +26,45 @@ enum PDFEngine {
             return dest
         case .docx:
             let dest = OutputNamer.destination(for: src, ext: "docx")
-            try DocEngine.write(reflowed(src), type: .officeOpenXML, to: dest)
+            let model = DocEngine.model(try reflowed(src), title: src.deletingPathExtension().lastPathComponent, reflow: true)
+            try DocxWriter.write(model, to: dest)
             return dest
         case .pages:
             return try OfficeEngine.toIWork(src, target: .pages, ctx: ctx) { s in
                 let dir = try Scratch.dir("pdf-pages")
                 let tmp = dir.appendingPathComponent(s.deletingPathExtension().lastPathComponent).appendingPathExtension("docx")
-                try DocEngine.write(reflowed(s), type: .officeOpenXML, to: tmp)
+                let model = DocEngine.model(try reflowed(s), title: s.deletingPathExtension().lastPathComponent, reflow: true)
+                try DocxWriter.write(model, to: tmp)
                 return tmp
             }
         case .pptx:
-            return try OfficeEngine.sofficeDeliver(src, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx",
-                                                   infilter: "impress_pdf_import", ctx: ctx)
+            if ToolLocator.soffice != nil {
+                do {
+                    return try OfficeEngine.sofficeDeliver(src, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx",
+                                                           infilter: "impress_pdf_import", ctx: ctx)
+                } catch YuzuError.cancelled { throw YuzuError.cancelled }
+                catch { /* image slides below */ }
+            }
+            let dest = OutputNamer.destination(for: src, ext: "pptx")
+            try SlideNative.pptxFromPDF(src, to: dest, ctx: ctx)
+            return dest
         case .xlsx:
-            let dir = try Scratch.dir("pdf-xlsx")
-            defer { Scratch.cleanup(dir) }
-            let csv = dir.appendingPathComponent(src.deletingPathExtension().lastPathComponent).appendingPathExtension("csv")
-            try SheetEngine.csvText(rows: tableRows(try DocEngine.pdfText(src).string), separator: ",").write(to: csv, atomically: true, encoding: .utf8)
-            let out = try OfficeEngine.soffice(csv, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx",
-                                               infilter: "CSV:44,34,76,1", ctx: ctx)
-            defer { Scratch.cleanupJob(containing: out) }
-            return try OutputNamer.deliver(out, for: src, ext: "xlsx")
+            if ToolLocator.soffice != nil {
+                do {
+                    let dir = try Scratch.dir("pdf-xlsx")
+                    defer { Scratch.cleanup(dir) }
+                    let csv = dir.appendingPathComponent(src.deletingPathExtension().lastPathComponent).appendingPathExtension("csv")
+                    try SheetEngine.csvText(rows: tableRows(try DocEngine.pdfText(src).string), separator: ",").write(to: csv, atomically: true, encoding: .utf8)
+                    let out = try OfficeEngine.soffice(csv, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx",
+                                                       infilter: "CSV:44,34,76,1", ctx: ctx)
+                    defer { Scratch.cleanupJob(containing: out) }
+                    return try OutputNamer.deliver(out, for: src, ext: "xlsx")
+                } catch YuzuError.cancelled { throw YuzuError.cancelled }
+                catch { /* native workbook below */ }
+            }
+            let dest = OutputNamer.destination(for: src, ext: "xlsx")
+            try SheetNative.writeXLSX(tableRows(try DocEngine.pdfText(src).string), to: dest)
+            return dest
         default:
             throw YuzuError.unsupported("\(t.title) is not available for PDFs.")
         }

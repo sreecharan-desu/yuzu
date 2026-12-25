@@ -112,8 +112,12 @@ enum JobRunner {
                         counter.bump()
                         if counter.shouldPublish() { publish() }
                     }
+                    OutputNamer.beginScope()
+                    defer { OutputNamer.endScope() }
                     do {
-                        board.finish(i, output: try work(unit, child))
+                        let output = try work(unit, child)
+                        OutputNamer.release(output)
+                        board.finish(i, output: output)
                     } catch YuzuError.cancelled {
                         board.fail(i, "Cancelled")
                         ctx.cancel()

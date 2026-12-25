@@ -134,5 +134,82 @@ else
   bad "repack keeps dash and hidden names ($OUT)"
 fi
 
+# Output reservations must disappear after a conversion, and a second convert must reuse the name.
+if [ ! -e "$WORKDIR/.yuzu-reserve-tiny.jpg" ]; then ok "reservation released after jpeg"; else bad "reservation released after jpeg"; fi
+rm -f "$WORKDIR/tiny.jpg"
+OUT=$(convert "$WORKDIR/tiny.png" convert.jpeg || true)
+if echo "$OUT" | grep -q "OK $WORKDIR/tiny.jpg"; then
+  ok "reconvert reuses original name"
+else
+  bad "reconvert reuses original name ($OUT)"
+fi
+
+# Markdown quotes survive HTML export, and HTML keeps the example link.
+cp "$(dirname "$0")/../TestFiles/formats/doc-md.md" "$WORKDIR/note.md" 2>/dev/null || cat > "$WORKDIR/note.md" <<'MD'
+# Notes
+
+> Picked in late autumn.
+
+See [the reference](https://example.com/yuzu).
+MD
+OUT=$(convert "$WORKDIR/note.md" file.html || true)
+if echo "$OUT" | grep -q '^OK ' && grep -q '<blockquote>' "$WORKDIR/note.html" && grep -q 'https://example.com/yuzu' "$WORKDIR/note.html"; then
+  ok "markdown html keeps quote and link"
+else
+  bad "markdown html keeps quote and link ($OUT)"
+fi
+OUT=$(convert "$WORKDIR/note.md" file.docx || true)
+if echo "$OUT" | grep -q '^OK ' && unzip -p "$WORKDIR/note.docx" word/_rels/document.xml.rels | grep -q 'https://example.com/yuzu'; then
+  ok "markdown docx keeps link"
+else
+  bad "markdown docx keeps link ($OUT)"
+fi
+
+# Spreadsheets convert with LibreOffice hidden.
+"$CTL" quit >/dev/null 2>&1 || true
+pkill -f "$BIN" >/dev/null 2>&1 || true
+sleep 0.5
+"$BIN" -YuzuDebugHooks YES -debug.hideTools soffice >/dev/null 2>&1 &
+sleep 1.5
+printf 'fruit,origin,price\nyuzu,Kochi,4.50\n' > "$WORKDIR/table.csv"
+OUT=$(convert "$WORKDIR/table.csv" file.xlsx || true)
+if echo "$OUT" | grep -q '^OK ' && unzip -Z1 "$WORKDIR/table.xlsx" | grep -q 'xl/workbook.xml'; then
+  ok "csv to xlsx without libreoffice"
+else
+  bad "csv to xlsx without libreoffice ($OUT)"
+fi
+OUT=$(convert "$WORKDIR/table.xlsx" file.csv || true)
+CSVOUT=$(echo "$OUT" | sed -n 's/^OK //p' | head -1)
+if echo "$OUT" | grep -q '^OK ' && [ -n "$CSVOUT" ] && grep -q 'yuzu' "$CSVOUT" && grep -q 'Kochi' "$CSVOUT"; then
+  ok "xlsx to csv without libreoffice"
+else
+  bad "xlsx to csv without libreoffice ($OUT)"
+fi
+OUT=$(convert "$WORKDIR/table.csv" file.pdf || true)
+PDFTEXT=$(swift -e 'import PDFKit; print(PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))?.string ?? "")' "$WORKDIR/table.pdf" 2>/dev/null || true)
+if echo "$OUT" | grep -q '^OK ' && echo "$PDFTEXT" | grep -q 'yuzu'; then ok "csv to pdf without libreoffice"; else bad "csv to pdf without libreoffice ($OUT $PDFTEXT)"; fi
+
+if [ -f "$(dirname "$0")/../TestFiles/formats/doc-doc.doc" ]; then
+  cp "$(dirname "$0")/../TestFiles/formats/doc-doc.doc" "$WORKDIR/legacy.doc"
+  OUT=$(convert "$WORKDIR/legacy.doc" file.docx || true)
+  if echo "$OUT" | grep -q '^OK ' && unzip -Z1 "$WORKDIR/legacy.docx" | grep -q 'word/document.xml'; then
+    ok "doc to docx without libreoffice"
+  else
+    bad "doc to docx without libreoffice ($OUT)"
+  fi
+fi
+
+if [ -f "$(dirname "$0")/../TestFiles/formats/deck-pptx.pptx" ]; then
+  cp "$(dirname "$0")/../TestFiles/formats/deck-pptx.pptx" "$WORKDIR/deck.pptx"
+  OUT=$(convert "$WORKDIR/deck.pptx" file.pdf || true)
+  if echo "$OUT" | grep -q '^OK ' && [ -s "$WORKDIR/deck.pdf" ]; then ok "pptx to pdf without libreoffice"; else bad "pptx to pdf without libreoffice ($OUT)"; fi
+fi
+
+if [ ! -e "$WORKDIR/.yuzu-reserve-table.xlsx" ] && [ ! -e "$WORKDIR/.yuzu-reserve-table.pdf" ]; then
+  ok "office reservations released"
+else
+  bad "office reservations released"
+fi
+
 echo "regress: $PASS pass, $FAIL fail"
 [ "$FAIL" -eq 0 ]

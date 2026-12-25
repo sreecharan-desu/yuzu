@@ -11,6 +11,7 @@ enum ArchiveEngine {
             // Repack: extract into scratch, then archive the extracted top level.
             let dir = try Scratch.dir("repack")
             defer { Scratch.cleanup(dir) }
+            try rejectUnsafeMembers(src)
             try unpack(src, into: dir, ctx: ctx)
             let items = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
                 .filter { !Self.isArchiveJunk($0.lastPathComponent) }
@@ -68,29 +69,65 @@ enum ArchiveEngine {
         let dir = try Scratch.dir("extract")
         defer { Scratch.cleanup(dir) }
         ctx.report(0.1)
+        try rejectUnsafeMembers(src)
         try unpack(src, into: dir, ctx: ctx)
+        try rejectEscapes(in: dir)
         let fm = FileManager.default
         let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
             .filter { !Self.isArchiveJunk($0.lastPathComponent) }
         guard !items.isEmpty else { throw YuzuError.tool("The archive is empty.") }
-        let parent = src.deletingLastPathComponent()
         if items.count == 1 {
-            let item = items[0]
-            var dest = parent.appendingPathComponent(item.lastPathComponent)
-            var n = 2
-            let stem = item.deletingPathExtension().lastPathComponent, ext = item.pathExtension
-            while fm.fileExists(atPath: dest.path) {
-                dest = parent.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"); n += 1
-            }
-            try fm.moveItem(at: item, to: dest)
+            let dest = uniqueSibling(of: src, preferred: items[0].lastPathComponent)
+            try fm.moveItem(at: items[0], to: dest)
             return dest
         }
-        var dest = parent.appendingPathComponent(baseURL(src).deletingPathExtension().lastPathComponent, isDirectory: true)
-        var n = 2
-        let stem = dest.lastPathComponent
-        while fm.fileExists(atPath: dest.path) { dest = parent.appendingPathComponent("\(stem) \(n)", isDirectory: true); n += 1 }
+        let dest = uniqueSibling(of: src, preferred: baseURL(src).deletingPathExtension().lastPathComponent)
         try fm.createDirectory(at: dest, withIntermediateDirectories: false)
         for item in items { try fm.moveItem(at: item, to: dest.appendingPathComponent(item.lastPathComponent)) }
         return dest
+    }
+
+    private static func uniqueSibling(of src: URL, preferred: String) -> URL {
+        let parent = src.deletingLastPathComponent()
+        var dest = parent.appendingPathComponent(preferred)
+        var n = 2
+        let stem = (preferred as NSString).deletingPathExtension
+        let ext = (preferred as NSString).pathExtension
+        while OutputNamer.pathExists(dest) {
+            dest = parent.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
+            n += 1
+        }
+        return dest
+    }
+
+    private static func rejectUnsafeMembers(_ src: URL) throws {
+        let ext = src.pathExtension.lowercased()
+        let names: [String]
+        if ext == "zip" {
+            names = (try? ZipBag.entries(src)) ?? []
+        } else {
+            let r = try ToolLocator.run("/usr/bin/tar", ["-tf", src.path], check: false)
+            names = r.stdout.split(separator: "\n").map(String.init)
+        }
+        if names.contains(where: ZipBag.isUnsafeMember) {
+            throw YuzuError.unsupported("This archive contains a path that would write outside the extract folder.")
+        }
+    }
+
+    private static func rejectEscapes(in dir: URL) throws {
+        let root = dir.standardizedFileURL.path
+        let items = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey], options: []) 
+        while let url = items?.nextObject() as? URL {
+            let path = url.standardizedFileURL.path
+            if path != root && !path.hasPrefix(root + "/") {
+                throw YuzuError.unsupported("This archive contains a path that would write outside the extract folder.")
+            }
+            if OutputNamer.isSymlink(url) {
+                let dest = url.resolvingSymlinksInPath().standardizedFileURL.path
+                if dest != root && !dest.hasPrefix(root + "/") {
+                    throw YuzuError.unsupported("This archive contains a link that points outside the extract folder.")
+                }
+            }
+        }
     }
 }
