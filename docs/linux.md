@@ -75,10 +75,14 @@ working. a gui ring can come later on top of the same core if it proves worth it
 engines on linux come from the distro, same idea as homebrew on the mac: ffmpeg (video and audio),
 imagemagick (images), librsvg2-bin (SVG), pandoc (documents), libreoffice (office files and pdf export),
 poppler-utils (pdf to text and page images), zip, unzip and tar. subtitles, markdown to html and csv/tsv
-are done in swift with no tools at all. `yuzu doctor` lists what was found. On Ubuntu, ImageMagick 6 ships
-`convert` and not `magick`; doctor reports ImageMagick as available when either binary is present.
-SVG conversion needs `rsvg-convert` from `librsvg2-bin`. HEIC input needs `libheif-plugin-libde265`.
-AVIF output needs `libheif-plugin-aomenc`.
+are done in swift with no tools at all. `yuzu doctor` lists what was found and exits 1 when a conversion
+engine is missing. On Ubuntu, ImageMagick 6 ships `convert` and not `magick`; doctor reports ImageMagick
+as available when either binary is present. SVG conversion needs `rsvg-convert` from `librsvg2-bin`.
+HEIC input needs `libheif-plugin-libde265`. AVIF output needs `libheif-plugin-aomenc`.
+LibreOffice is optional. `libreoffice-core` alone is not enough: documents and PDF export need
+`libreoffice-writer`, spreadsheets need `libreoffice-calc`, and slides need `libreoffice-impress`.
+`yuzu targets` and `yuzu pick` offer only the formats those installed engines can make.
+`yuzu targets --all` lists the full catalog.
 
 After `scripts/build-linux.sh`, check the packages from `dist/`:
 
@@ -91,8 +95,9 @@ A downloader who saved the release files in one directory should run `sha256sum 
 ## front end
 
 - `yuzu convert <files> --to <format>` for terminals and scripts.
-- `yuzu pick <files>` opens a zenity (gnome) or kdialog (kde) list of formats the files share, runs
-  the conversion, and posts a desktop notification with notify-send.
+- `yuzu pick <files>` opens a zenity (gnome) or kdialog (kde) list of formats the installed engines
+  can make, runs the conversion, and posts a desktop notification with notify-send. A failure is also
+  written to stderr and shown in a dialog.
 - the desktop entry runs `yuzu pick %F`, so "open with > yuzu" in any file manager works, and the
   nautilus script adds "scripts > convert with yuzu" to the right click menu in gnome files.
 
@@ -111,7 +116,8 @@ A downloader who saved the release files in one directory should run `sha256sum 
   plugin. If the encoder is missing, `yuzu convert photo.png --to avif` fails instead of saving another
   codec under an `.avif` name.
 - DOC to Markdown uses LibreOffice to write HTML, then Pandoc. Pandoc cannot read `.doc` directly.
-- LibreOffice must be able to export the requested office format. If the installed packages cannot
+- LibreOffice must be able to export the requested office format. If Writer, Calc, or Impress is
+  missing, doctor names that package and the conversion asks for it. If the installed packages cannot
   write PPTX or ODP, that conversion fails with the helper error.
 - the release binary needs glibc at least as new as the CI runner's (ubuntu 24.04). older distros
   should build from source.

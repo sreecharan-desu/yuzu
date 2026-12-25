@@ -23,7 +23,7 @@ open dist/Yuzu.app
 ### Linux
 
 ```sh
-sudo apt install ffmpeg imagemagick librsvg2-bin libheif-plugin-libde265 libheif-plugin-aomenc pandoc libreoffice poppler-utils zip unzip g++
+sudo apt install ffmpeg imagemagick librsvg2-bin libheif-plugin-libde265 libheif-plugin-aomenc pandoc libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw poppler-utils zip unzip g++
 swift test
 scripts/build-linux.sh
 (cd dist && sha256sum -c yuzu-linux.sha256)
