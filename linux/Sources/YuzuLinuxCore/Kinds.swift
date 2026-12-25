@@ -130,4 +130,18 @@ public enum Catalog {
         }
         return common
     }
+
+    /// Targets every file can become with the engines that are installed right now.
+    public static func readyTargets(for urls: [URL], tools: Tools) -> [Target] {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("yuzu-plan", isDirectory: true)
+        return targets(for: urls).filter { target in
+            urls.allSatisfy { src in
+                let dest = src.deletingLastPathComponent().appendingPathComponent("yuzu-plan." + (target.ext.isEmpty ? "out" : target.ext))
+                switch Planner.plan(src, to: target, dest: dest, scratch: scratch, tools: tools) {
+                case .missing, .unsupported: return false
+                default: return true
+                }
+            }
+        }
+    }
 }

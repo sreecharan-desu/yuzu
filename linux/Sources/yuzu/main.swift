@@ -7,12 +7,14 @@ yuzu \(version), convert files and save the result next to the original.
 
 usage:
   yuzu convert <file>... --to <format>   convert one or more files
-  yuzu targets <file>...                 list formats these files can become
+  yuzu targets <file>...                 list formats the installed engines can make
+  yuzu targets --all <file>...           list every format yuzu knows for these files
   yuzu pick <file>...                    choose a format in a dialog (zenity or kdialog)
-  yuzu doctor                            show which engines are installed
+  yuzu doctor                            show engines, and exit 1 if a conversion engine is missing
   yuzu --version
 
 nothing is uploaded. engines (ffmpeg, imagemagick, pandoc, libreoffice, poppler) come from your system.
+libreoffice is optional. office files and pdf export need writer, calc, and impress.
 """
 
 func fail(_ msg: String, _ code: Int32 = 1) -> Never {
@@ -85,7 +87,9 @@ final class ConvertBoard: @unchecked Sendable {
 }
 
 func which(_ name: String) -> String? {
-    for d in (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin").split(separator: ":") {
+    let dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        + ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"]
+    for d in dirs {
         let p = "\(d)/\(name)"
         if FileManager.default.isExecutableFile(atPath: p) { return p }
     }
@@ -106,6 +110,14 @@ func notify(_ title: String, _ body: String) {
     if let n = which("notify-send") { _ = capture(n, ["-a", "Yuzu", title, body]) }
 }
 
+/// Pick is a desktop action, and a file-manager launch hides stderr. Show failures in a dialog as well as a notification.
+func alert(_ title: String, _ body: String) {
+    notify(title, body)
+    let text = title + "\n" + body
+    if let z = which("zenity") { _ = capture(z, ["--error", "--title=Yuzu", "--no-wrap", "--text", text]) }
+    else if let k = which("kdialog") { _ = capture(k, ["--error", text]) }
+}
+
 var args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else { print(usage); exit(0) }
 
@@ -117,22 +129,20 @@ case "-h", "--help", "help":
     print(usage)
 
 case "doctor":
-    let tools = Tools.detect()
-    for name in ["ffmpeg", "magick", "convert", "rsvg-convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"] {
-        let found = name == "magick" ? tools.imageMagick : tools.path(name)
-        if let p = found { print("ok       \(name)  \(p)") }
-        else { print("missing  \(name)" + (Tools.installHint[name].map { "  (\($0))" } ?? "")) }
-    }
-    if let p = Tools.heicDecoder() { print("ok       heic  \(p)") }
-    else { print("missing  heic  (\(Tools.installHint["heic"]!))") }
-    if let p = Tools.avifEncoder() { print("ok       avif  \(p)") }
-    else { print("missing  avif  (\(Tools.installHint["avif"]!))") }
+    let items = Doctor.items()
+    print(Doctor.render(items))
+    exit(Doctor.complete(items) ? 0 : 1)
 
 case "targets":
-    let files = urls(args.dropFirst())
+    var rest = Array(args.dropFirst())
+    let showAll = rest.first == "--all"
+    if showAll { rest.removeFirst() }
+    let files = urls(rest[...])
     guard !files.isEmpty else { fail("targets needs at least one file") }
-    let list = Catalog.targets(for: files)
-    if list.isEmpty { fail("no shared formats for these files") }
+    let known = Catalog.targets(for: files)
+    if known.isEmpty { fail("no shared formats for these files") }
+    let list = showAll ? known : Catalog.readyTargets(for: files, tools: Tools.detect())
+    if list.isEmpty { fail("no installed engine can convert these files; run yuzu doctor") }
     print(list.map(\.cliName).joined(separator: "\n"))
 
 case "convert":
@@ -148,8 +158,13 @@ case "convert":
 case "pick":
     let files = urls(args.dropFirst())
     guard !files.isEmpty else { fail("pick needs at least one file") }
-    let list = Catalog.targets(for: files)
-    guard !list.isEmpty else { notify("Yuzu", "no shared formats for these files"); fail("no shared formats") }
+    let known = Catalog.targets(for: files)
+    guard !known.isEmpty else { alert("Yuzu", "no shared formats for these files"); fail("no shared formats") }
+    let list = Catalog.readyTargets(for: files, tools: Tools.detect())
+    guard !list.isEmpty else {
+        alert("Yuzu", "no installed engine can convert these files. run yuzu doctor")
+        fail("no installed engine can convert these files; run yuzu doctor")
+    }
     let title = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
     var choice: String?
     if let z = which("zenity") {
@@ -164,8 +179,9 @@ case "pick":
     }
     guard let c = choice, let t = Target(cliName: c) else { exit(0) }
     let r = convertAll(files, to: t, runner: Runner())
+    for f in r.failed { FileHandle.standardError.write(Data(("failed " + f + "\n").utf8)) }
     if r.failed.isEmpty { notify("Saved", r.ok.count == 1 ? r.ok[0].lastPathComponent : "\(r.ok.count) files") }
-    else { notify("Yuzu could not convert", r.failed.joined(separator: "\n")) }
+    else { alert("Yuzu could not convert", r.failed.joined(separator: "\n")) }
     exit(r.failed.isEmpty ? 0 : 1)
 
 default:

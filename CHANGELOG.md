@@ -11,11 +11,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - PowerPoint `.pptx` and OpenDocument `.odp` convert to PDF, images, PPTX and ODP without LibreOffice. PDF to PowerPoint and PDF to Excel also work without it.
 - Word `.doc` converts to DOCX without LibreOffice. Pages files fall back to the preview PDF inside the package when Pages and LibreOffice are both missing.
 
+### Changed
+- Linux `yuzu targets` and `yuzu pick` list only formats the installed engines can make. `yuzu targets --all` still lists every known format.
+- Linux `yuzu doctor` exits with status 1 when a conversion engine is missing, and names Writer, Calc, and Impress when LibreOffice is only partly installed.
+- The Linux package suggests `libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`, and `libreoffice-draw`.
+- Linux CLI version is read from the same marketing version as the Mac app.
+- Linux batch conversion uses the same concurrency caps as the Mac job runner.
+
 ### Fixed
 - Markdown and HTML keep quotes, lists and links when converting to HTML, Markdown, EPUB or Word.
 - Finished conversions release their reserved output names, so converting again reuses the original name instead of adding ` 2`.
 - Wheel options that need a missing helper stay visible but cannot be dropped on.
 - Archive extract and repack refuse members that would write outside the destination folder.
+- Linux HEIC and AVIF conversions stop before the helper runs when the Ubuntu libheif plugin is missing.
+- Linux user installs point the desktop entry and Nautilus script at the installed `yuzu` binary.
+- A failed `yuzu pick` prints the error and shows it in a dialog, including when no notification service is running.
 - Linux SVG conversion uses `rsvg-convert` and says so when `librsvg2-bin` is missing.
 - Linux `yuzu doctor` reports the SVG helper and the Ubuntu HEIC and AVIF plugins.
 - Linux HEIC and AVIF failures name the missing libheif plugin package.
@@ -40,10 +50,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Markdown links with `javascript:` or `data:` URLs are not written into HTML output.
 - Output folders keep dotted names (`my.report pages`) and reserve names during parallel jobs.
 - PDF split reports a write failure instead of returning a partial folder.
-
-### Changed
-- Linux CLI version is read from the same marketing version as the Mac app.
-- Linux batch conversion uses the same concurrency caps as the Mac job runner.
 
 ### Planned
 - More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
