@@ -104,8 +104,9 @@ enum FileTool: String, CaseIterable, Sendable {
 extension Catalog {
     static func toolOptions(for kind: FileKind, count: Int) -> [WheelOption] {
         func t(_ x: FileTool) -> WheelOption {
-            WheelOption(id: "ftool.\(x.rawValue)", title: x.title, symbol: x.symbol, action: .tool(x),
-                        note: x.needsFFmpeg && ToolLocator.ffmpeg == nil ? "Needs ffmpeg" : nil)
+            let note = x.needsFFmpeg && ToolLocator.ffmpeg == nil ? "Needs ffmpeg" : nil
+            return WheelOption(id: "ftool.\(x.rawValue)", title: x.title, symbol: x.symbol, action: .tool(x),
+                               enabled: Catalog.isEnabled(note: note), note: note)
         }
         func i(_ x: ImageTool) -> WheelOption {
             WheelOption(id: "tool.\(x.rawValue)", title: x.title, symbol: x.symbol, action: .imageTool(x))

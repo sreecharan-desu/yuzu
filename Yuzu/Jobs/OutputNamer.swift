@@ -9,6 +9,27 @@ enum OutputNamer {
     /// Names handed out in the last minute, so parallel jobs never pick the same file before either writes it.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var reserved: [String: Date] = [:]
+    private static let scopeKey = "yuzu.outputClaims"
+
+    /// Collects every reservation made on this thread so a job can drop them after success or failure.
+    private final class ClaimScope {
+        var urls: [URL] = []
+    }
+
+    static func beginScope() {
+        Thread.current.threadDictionary[scopeKey] = ClaimScope()
+    }
+
+    static func endScope() {
+        if let scope = Thread.current.threadDictionary[scopeKey] as? ClaimScope {
+            for url in scope.urls { release(url) }
+        }
+        Thread.current.threadDictionary.removeObject(forKey: scopeKey)
+    }
+
+    private static func remember(_ url: URL) {
+        (Thread.current.threadDictionary[scopeKey] as? ClaimScope)?.urls.append(url)
+    }
 
     /// True when anything exists at `url`, including a dangling symlink. `fileExists` follows links and misses those.
     static func pathExists(_ url: URL) -> Bool {
@@ -85,6 +106,7 @@ enum OutputNamer {
             }
             if claim(candidate) {
                 reserved[candidate.path] = Date()
+                remember(candidate)
                 return candidate
             }
         }
@@ -118,6 +140,7 @@ extension OutputNamer {
             }
             if claim(candidate) {
                 reserved[candidate.path] = Date()
+                remember(candidate)
                 return candidate
             }
         }

@@ -45,7 +45,7 @@ enum ToolLocator {
         [Status(id: "ffmpeg", path: ffmpeg, use: "Video and audio"),
          Status(id: "cwebp", path: cwebp, use: "WebP export"),
          Status(id: "exiftool", path: exiftool, use: "Metadata"),
-         Status(id: "soffice", path: soffice, use: "Office documents (LibreOffice)")]
+         Status(id: "soffice", path: soffice, use: "Office layout, plus old .xls and .ppt")]
     }
 
     struct Result { let status: Int32; let stdout: String; let stderr: String }

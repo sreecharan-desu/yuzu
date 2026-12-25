@@ -23,38 +23,83 @@ enum DocEngine {
         switch t {
         case .pdf:
             if officeSourceExts.contains(ext), ToolLocator.soffice != nil {
-                return try OfficeEngine.sofficeDeliver(src, to: "pdf:writer_pdf_Export", ext: "pdf", ctx: ctx)
+                do { return try OfficeEngine.sofficeDeliver(src, to: "pdf:writer_pdf_Export", ext: "pdf", ctx: ctx) }
+                catch YuzuError.cancelled { throw YuzuError.cancelled }
+                catch { /* fall through to the built-in paginator */ }
             }
             let a = try load(src, ctx: ctx)
             let dest = OutputNamer.destination(for: src, ext: "pdf")
             try paginatePDF(a, to: dest, title: src.deletingPathExtension().lastPathComponent)
             return dest
         case .docx where ext == "pages" || ext == "doc":
-            return try OfficeEngine.sofficeDeliver(src, to: "docx:MS Word 2007 XML", ext: "docx", ctx: ctx)
+            if ToolLocator.soffice != nil {
+                do { return try OfficeEngine.sofficeDeliver(src, to: "docx:MS Word 2007 XML", ext: "docx", ctx: ctx) }
+                catch YuzuError.cancelled { throw YuzuError.cancelled }
+                catch { /* native writer below */ }
+            }
         case .odt where ext == "pages":
-            return try OfficeEngine.sofficeDeliver(src, to: "odt", ext: "odt", ctx: ctx)
+            if ToolLocator.soffice != nil {
+                do { return try OfficeEngine.sofficeDeliver(src, to: "odt", ext: "odt", ctx: ctx) }
+                catch YuzuError.cancelled { throw YuzuError.cancelled }
+                catch { /* native writer below */ }
+            }
         case .pages:
             return try OfficeEngine.toIWork(src, target: .pages, ctx: ctx, intermediate: ["docx", "doc", "rtf", "txt"].contains(ext) ? nil : { s in
-                let a = try load(s, ctx: ctx)
                 let dir = try Scratch.dir("pages")
                 let tmp = dir.appendingPathComponent(s.deletingPathExtension().lastPathComponent).appendingPathExtension("docx")
-                try write(a, type: .officeOpenXML, to: tmp)
+                try DocxWriter.write(try documentModel(s, ctx: ctx), to: tmp)
                 return tmp
             })
         default: break
         }
-        let a = try load(src, ctx: ctx)
-        ctx.report(0.6)
         let title = src.deletingPathExtension().lastPathComponent
         let dest = OutputNamer.destination(for: src, ext: t.ext)
+        if t == .html, ["md", "markdown", "html", "htm"].contains(ext) {
+            try htmlDocument(try documentModel(src, ctx: ctx)).write(to: dest, atomically: true, encoding: .utf8)
+            ctx.report(1)
+            return dest
+        }
+        if t == .md, ["md", "markdown", "html", "htm"].contains(ext) {
+            try markdown(try documentModel(src, ctx: ctx)).write(to: dest, atomically: true, encoding: .utf8)
+            ctx.report(1)
+            return dest
+        }
+        if t == .docx {
+            try DocxWriter.write(try documentModel(src, ctx: ctx), to: dest)
+            ctx.report(1)
+            return dest
+        }
+        if t == .epub, ["md", "markdown", "html", "htm"].contains(ext) {
+            try writeEPUB(try documentModel(src, ctx: ctx), to: dest)
+            ctx.report(1)
+            return dest
+        }
+        let a = try load(src, ctx: ctx)
+        ctx.report(0.6)
         try writeTarget(a, title: title, target: t, to: dest)
         ctx.report(1)
         return dest
     }
 
+    /// Structured reading used by HTML, Markdown, EPUB and Word writers.
+    static func documentModel(_ src: URL, ctx: JobContext) throws -> DocModel {
+        let ext = src.pathExtension.lowercased()
+        let title = src.deletingPathExtension().lastPathComponent
+        switch ext {
+        case "md", "markdown":
+            return try HTMLModel.model(fromMarkdown: try String(contentsOf: src, encoding: .utf8), title: title)
+        case "html", "htm":
+            return try HTMLModel.model(from: try SheetEngine.readText(src), title: title)
+        case "epub":
+            return try HTMLModel.model(from: try readEPUB(src, ctx: ctx), title: title)
+        default:
+            return model(try load(src, ctx: ctx), title: title)
+        }
+    }
+
     static func writeTarget(_ a: NSAttributedString, title: String, target t: Target, to dest: URL) throws {
         switch t {
-        case .docx: try write(a, type: .officeOpenXML, to: dest)
+        case .docx: try DocxWriter.write(model(a, title: title), to: dest)
         case .odt: try write(a, type: .openDocument, to: dest)
         case .rtf: try write(a, type: .rtf, to: dest)
         case .txt: try a.string.write(to: dest, atomically: true, encoding: .utf8)
@@ -86,9 +131,20 @@ enum DocEngine {
         case "epub":
             return try fromHTML(Data(readEPUB(src, ctx: ctx).utf8))
         case "pages":
-            let docx = try OfficeEngine.soffice(src, to: "docx:MS Word 2007 XML", ext: "docx", ctx: ctx)
-            defer { Scratch.cleanupJob(containing: docx) }
-            return try NSAttributedString(url: docx, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML], documentAttributes: nil)
+            if ToolLocator.soffice != nil {
+                do {
+                    let docx = try OfficeEngine.soffice(src, to: "docx:MS Word 2007 XML", ext: "docx", ctx: ctx)
+                    defer { Scratch.cleanupJob(containing: docx) }
+                    return try NSAttributedString(url: docx, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML], documentAttributes: nil)
+                } catch YuzuError.cancelled {
+                    throw YuzuError.cancelled
+                } catch { /* try the preview PDF bundled in the Pages package */ }
+            }
+            if let pdf = SlideNative.iWorkPreviewPDF(src) {
+                defer { Scratch.cleanupJob(containing: pdf) }
+                return try pdfText(pdf)
+            }
+            throw YuzuError.needsApp("Pages is not installed, and this file has no preview Yuzu can read. Install Pages from the App Store, or LibreOffice.")
         case "pdf":
             return try pdfText(src)
         default:
