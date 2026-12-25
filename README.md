@@ -87,7 +87,8 @@ Disk image (optional):
 
 ```sh
 brew install create-dmg
-scripts/make-dmg.sh       # dist/Yuzu.dmg
+scripts/make-dmg.sh       # dist/Yuzu.dmg and dist/Yuzu.dmg.sha256
+(cd dist && shasum -a 256 -c Yuzu.dmg.sha256)
 ```
 
 ### Linux

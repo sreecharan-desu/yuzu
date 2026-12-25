@@ -38,5 +38,6 @@ hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -force -quiet
 rm -f "$OUT"
 hdiutil convert "$WORK/Yuzu-rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$OUT" -quiet
 rm -f "$WORK/Yuzu-rw.dmg"
-shasum -a 256 "$OUT" | awk '{print $1}' > "$OUT.sha256"
-echo "dmg: $OUT ($(du -h "$OUT" | cut -f1)) sha256 $(cat "$OUT.sha256")"
+# shasum -c needs "hash  filename" on each line, with the name relative to the checksum file.
+(cd "$(dirname "$OUT")" && shasum -a 256 "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+echo "dmg: $OUT ($(du -h "$OUT" | cut -f1)) sha256 $(awk '{print $1}' "$OUT.sha256")"

@@ -3,6 +3,7 @@
 ## How was it tested?
 
 - [ ] `scripts/build.sh` succeeds on macOS
+- [ ] `scripts/make-dmg.sh` succeeds and `(cd dist && shasum -a 256 -c Yuzu.dmg.sha256)` passes
 - [ ] `swift test` succeeds
 - [ ] Tried the change in the app or CLI (file types used: )
 - [ ] Updated `CHANGELOG.md` under Unreleased if the change is visible to users

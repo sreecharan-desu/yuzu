@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ImageIO
 import CoreGraphics
@@ -17,6 +18,7 @@ enum ImageEngine {
     }
 
     static func decode(_ url: URL, maxPixel: Int? = nil) throws -> Decoded {
+        if url.pathExtension.lowercased() == "svg" { return try decodeSVG(url, maxPixel: maxPixel) }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               CGImageSourceGetCount(src) > 0 else { throw YuzuError.unreadable(url.lastPathComponent) }
         var props = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
@@ -45,6 +47,45 @@ enum ImageEngine {
             throw YuzuError.unreadable(url.lastPathComponent)
         }
         return Decoded(image: img, properties: props)
+    }
+
+    /// ImageIO cannot decode SVG. Rasterize with AppKit so conversion and tools can run.
+    private static func decodeSVG(_ url: URL, maxPixel: Int?) throws -> Decoded {
+        guard let image = NSImage(contentsOf: url) else { throw YuzuError.unreadable(url.lastPathComponent) }
+        var size = image.size
+        if size.width < 1 || size.height < 1 { size = NSSize(width: 1024, height: 1024) }
+        let srcW = max(size.width, 1), srcH = max(size.height, 1)
+        var scale: CGFloat = 1
+        if let maxPixel, maxPixel > 0 {
+            let longEdge = max(srcW, srcH)
+            if longEdge > CGFloat(maxPixel) { scale = CGFloat(maxPixel) / longEdge }
+        } else {
+            // Keep a full decode from exploding on an SVG with a huge viewBox.
+            let longEdge = max(srcW, srcH)
+            if longEdge > 8192 { scale = 8192 / longEdge }
+        }
+        let w = max(1, Int((srcW * scale).rounded()))
+        let h = max(1, Int((srcH * scale).rounded()))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            throw YuzuError.unreadable(url.lastPathComponent)
+        }
+        rep.size = NSSize(width: w, height: h)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: w, height: h).fill()
+        image.draw(in: NSRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cg = rep.cgImage else { throw YuzuError.unreadable(url.lastPathComponent) }
+        let props: [CFString: Any] = [
+            kCGImagePropertyPixelWidth: Int(srcW.rounded()),
+            kCGImagePropertyPixelHeight: Int(srcH.rounded()),
+            kCGImagePropertyHasAlpha: true,
+            kCGImagePropertyOrientation: 1,
+        ]
+        return Decoded(image: cg, properties: props)
     }
 
     /// Metadata to carry into the new file, with orientation reset because pixels are already upright.
@@ -137,10 +178,11 @@ enum ImageEngine {
 
     private static func writeWebPWithCwebp(_ image: CGImage, to dest: URL, quality: Double) throws {
         guard let cwebp = ToolLocator.cwebp else { throw YuzuError.missingTool("webp") }
-        // Uncompressed TIFF is the cheapest hand-off format (a PNG encode cost seconds on large photos).
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        // Homebrew cwebp often ships without TIFF support, and it cannot read HEIC/BMP/GIF.
+        // PNG is a format every cwebp build accepts.
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: tmp) }
-        try write(image, as: .tiff, to: tmp, properties: [:], quality: nil)
+        try write(image, as: .png, to: tmp, properties: [:], quality: nil)
         try ToolLocator.run(cwebp, ["-quiet", "-mt", "-q", String(Int(quality * 100)), "-metadata", "icc", tmp.path, "-o", dest.path])
     }
 

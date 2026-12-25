@@ -206,10 +206,32 @@ final class DebugHooks {
             }
         case "tooljob":
             // Headless run of a panel tool's Save with given settings (same engine calls as the panels).
-            guard let file = info["file"], let tool = info["tool"] else { return }
+            guard let file = info["file"], let tool = info["tool"] else {
+                rejectDebug("tooljob needs file= and tool=")
+                return
+            }
             let src = URL(fileURLWithPath: file)
             func nums(_ k: String) -> [Double] { (info[k] ?? "").split(separator: ",").compactMap { Double($0) } }
             let n = nums("n")
+            let needed: Int? = {
+                switch tool {
+                case "trim", "channels": return 2
+                case "speed": return 1
+                case "split": return 1
+                case "cropVideo": return 4
+                case "bleep": return 2
+                case "organize": return 1
+                default: return nil
+                }
+            }()
+            if let needed, n.count < needed {
+                rejectDebug("tooljob \(tool) needs numeric n= with at least \(needed) value(s)")
+                return
+            }
+            if tool == "bleep", n.count % 2 != 0 {
+                rejectDebug("tooljob bleep needs n= as start,end pairs")
+                return
+            }
             let opts = info
             JobRunner.execute(label: tool, units: [[src]], near: .zero, reveal: false, quiet: true, work: { u, ctx in
                 switch tool {
@@ -367,6 +389,12 @@ final class DebugHooks {
         default:
             break
         }
+    }
+
+    /// Writes a failure report instead of trapping on a malformed debug argument.
+    private func rejectDebug(_ message: String) {
+        log.error("\(message, privacy: .public)")
+        try? "ERR \(message)".write(toFile: NSTemporaryDirectory() + "yuzu-last-job.txt", atomically: true, encoding: .utf8)
     }
 
     /// Runs every convert option for every file in `dir`, one after another, and writes a TSV report:

@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Fixed
+- Disk image checksum files include the filename so `shasum -a 256 -c` can verify them.
+- Archive pack and repack accept names that start with `-`, and repack keeps hidden files other than metadata junk.
+- SVG conversion rasterizes the drawing instead of failing in ImageIO.
+- HEIC, BMP, GIF and TIFF convert to WebP through PNG, which cwebp can read.
+- A debug `tooljob` with a missing numeric `n=` is rejected instead of crashing.
 - Single-page PDF export no longer crashes when a page fails to render.
 - Thumbnail requests complete with the Finder icon when Quick Look cannot produce a preview.
 - Markdown links with `javascript:` or `data:` URLs are not written into HTML output.
