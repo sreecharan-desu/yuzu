@@ -53,7 +53,7 @@ yuzu doctor
 yuzu convert talk.srt --to vtt
 ```
 
-Subtitles, Markdown, CSV, zip, tar, and JPEG/PNG/BMP/GIF/TIFF work without extra installs. `yuzu doctor` lists optional engines such as LibreOffice, and `yuzu targets` only offers formats those engines can make right now.
+Subtitles, Markdown, CSV, zip, tar, and the still images Windows already supports work without extra installs. `yuzu doctor` lists optional engines such as LibreOffice, and `yuzu targets` only offers formats those engines can make right now.
 
 Windows notes: [docs/windows.md](docs/windows.md).
 

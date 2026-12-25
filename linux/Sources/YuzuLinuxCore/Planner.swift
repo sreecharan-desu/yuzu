@@ -70,13 +70,14 @@ public enum Planner {
                 cmds.append(Command(im, args + ["\(t.rawValue):\(Platform.imageMagickPath(d))"]))
                 return .run(cmds, produced: dest)
             }
-            if let ff = tools.path("ffmpeg"), ffmpegImageTargets.contains(t) {
-                // ImageMagick is the preferred image engine. ffmpeg covers the common stills when it is absent.
-                return .run([Command(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s, "-frames:v", "1", d])], produced: dest)
-            }
             #if os(Windows)
+            // Prefer the codecs already in Windows so a PC without ImageMagick still converts stills.
             if WindowsImaging.canConvert(src, to: t) { return .native(t) }
             #endif
+            if let ff = tools.path("ffmpeg"), ffmpegImageTargets.contains(t) {
+                // ffmpeg covers stills Windows cannot write, such as WebP on a PC without that encoder.
+                return .run([Command(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s, "-frames:v", "1", d])], produced: dest)
+            }
             return .missing("magick")
 
         case .video, .audio:

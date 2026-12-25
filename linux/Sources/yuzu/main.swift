@@ -17,7 +17,8 @@ usage:
   yuzu doctor                            show which engines are installed
   yuzu --version
 
-nothing is uploaded. engines (ffmpeg, imagemagick, pandoc, libreoffice, poppler) come from your system.
+nothing is uploaded. subtitles, markdown, csv and zip work with no extra engines.
+other formats use engines already on the machine (ffmpeg, imagemagick, pandoc, libreoffice, poppler).
 """
 
 func fail(_ msg: String, _ code: Int32 = 1) -> Never {
@@ -206,8 +207,20 @@ case "doctor":
     print("")
     print("ready with no extra engines: subtitles, markdown to html or text, csv and tsv")
     #if os(Windows)
-    print("windows can also convert jpeg, png, bmp, gif and tiff, and pack or unpack zip and tar")
+    print("windows can also convert the still images its codecs support, and pack or unpack zip and tar")
+    if tools.imageMagick == nil {
+        print("imagemagick is optional. install it for webp, avif, pdf, and image codecs Windows does not include")
+    }
     #endif
+    if tools.path("ffmpeg") == nil {
+        print("ffmpeg is optional. install it for audio and video")
+    }
+    if tools.path("pandoc") == nil {
+        print("pandoc is optional. install it for markdown, html, epub and other document conversions")
+    }
+    if tools.path("pdftotext") == nil || tools.path("pdftoppm") == nil {
+        print("poppler is optional. install it to turn pdf pages into images or text")
+    }
     if tools.office == nil {
         print("libreoffice is optional. install it for slides, spreadsheets, and pdf export from office files")
     }

@@ -8,7 +8,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 - Windows command line build (`yuzu.exe`), with a per-user installer and Send to > Convert with Yuzu.
-- Windows converts JPEG, PNG, BMP, GIF and TIFF with the imaging support already in Windows, so ImageMagick is optional for those formats.
+- Windows converts the still images its codecs support, including JPEG, PNG, BMP, GIF and TIFF, so ImageMagick is optional for those formats. Transparent pixels become white in JPEG and BMP.
 - `yuzu targets` and `yuzu pick` list formats that can run with the engines installed now, and say which extra engine the other formats need.
 
 ### Fixed

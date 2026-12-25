@@ -112,6 +112,8 @@ public struct Runner: Sendable {
             JobControl.shared.remove(scratch: scratch)
         }
         let dest = Planner.destination(for: src, to: t)
+        let destWasPresent = OutputNamer.pathExists(dest)
+        var keepDest = destWasPresent
         defer { OutputNamer.release(dest) }
 
         if Kind.of(src) == .archive {
@@ -126,7 +128,12 @@ public struct Runner: Sendable {
                 try refuseSymlink(dest)
                 #if os(Windows)
                 if Kind.of(src) == .image {
-                    try WindowsImaging.convert(src, to: target, dest: dest)
+                    let partial = dest.deletingLastPathComponent()
+                        .appendingPathComponent(".yuzu-image-\(UUID().uuidString).\(target.ext)")
+                    defer { try? FileManager.default.removeItem(at: partial) }
+                    try WindowsImaging.convert(src, to: target, dest: partial)
+                    if OutputNamer.pathExists(dest) { keepDest = true }
+                    try publishNewFile(partial, to: dest)
                     try verifyOutput(dest, target: target, beside: src)
                     return dest
                 }
@@ -156,10 +163,32 @@ public struct Runner: Sendable {
                 return dest
             }
         } catch {
-            if OutputNamer.pathExists(dest), !OutputNamer.isSymlink(dest) {
-                // leave a finished file; remove a partial write we created at dest
+            // A failed helper can leave a partial file at the reserved name. Remove only what this job created.
+            if !keepDest, OutputNamer.pathExists(dest), !OutputNamer.isSymlink(dest) {
+                try? FileManager.default.removeItem(at: dest)
             }
             throw error
+        }
+    }
+
+    /// Moves a finished image into the reserved name without replacing a file that appeared meanwhile.
+    private func publishNewFile(_ produced: URL, to dest: URL) throws {
+        if OutputNamer.pathExists(dest) {
+            throw PlanError.failed("\(dest.lastPathComponent) already exists")
+        }
+        #if os(Windows)
+        let linked = produced.path.withWindowsWide { src in
+            dest.path.withWindowsWide { dst in CreateHardLinkW(dst, src, nil) }
+        }
+        if !linked {
+            throw PlanError.failed("could not save \(dest.lastPathComponent)")
+        }
+        #else
+        try FileManager.default.moveItem(at: produced, to: dest)
+        #endif
+        if OutputNamer.isSymlink(dest) {
+            try? FileManager.default.removeItem(at: dest)
+            throw PlanError.failed("refusing to write through a symlink at \(dest.lastPathComponent)")
         }
     }
 
