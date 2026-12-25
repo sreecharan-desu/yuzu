@@ -95,7 +95,12 @@ final class PlannerTests: XCTestCase {
     }
 
     func testSvgNeedsRsvgConvert() {
+        // Windows ignores convert.exe, so the planner only reaches the SVG helper when magick is present.
+        #if os(Windows)
+        let noSvg = Tools(paths: ["magick": #"C:\Program Files\ImageMagick\magick.exe"#])
+        #else
         let noSvg = Tools(paths: ["convert": "/usr/bin/convert"])
+        #endif
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .png, dest: URL(fileURLWithPath: "/x/a.png"), scratch: scratch, tools: noSvg), .missing("rsvg-convert"))
     }
 
