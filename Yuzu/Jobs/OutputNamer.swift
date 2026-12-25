@@ -3,6 +3,8 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 enum OutputNamer {
@@ -33,14 +35,23 @@ enum OutputNamer {
 
     /// True when anything exists at `url`, including a dangling symlink. `fileExists` follows links and misses those.
     static func pathExists(_ url: URL) -> Bool {
+        #if os(Windows)
+        return windowsAttributes(url) != nil
+        #else
         var st = stat()
         return lstat(url.path, &st) == 0
+        #endif
     }
 
     static func isSymlink(_ url: URL) -> Bool {
+        #if os(Windows)
+        guard let attrs = windowsAttributes(url) else { return false }
+        return (attrs & DWORD(FILE_ATTRIBUTE_REPARSE_POINT)) != 0
+        #else
         var st = stat()
         guard lstat(url.path, &st) == 0 else { return false }
         return (st.st_mode & S_IFMT) == S_IFLNK
+        #endif
     }
 
     private static func sidecar(for url: URL) -> URL {
@@ -49,7 +60,18 @@ enum OutputNamer {
 
     private static func processAlive(_ pid: Int32) -> Bool {
         if pid <= 0 { return false }
+        #if os(Windows)
+        let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, DWORD(pid))
+        guard let handle, handle != INVALID_HANDLE_VALUE else {
+            return GetLastError() == DWORD(ERROR_ACCESS_DENIED)
+        }
+        defer { CloseHandle(handle) }
+        var code: DWORD = 0
+        guard GetExitCodeProcess(handle, &code) else { return false }
+        return code == DWORD(STILL_ACTIVE)
+        #else
         return kill(pid, 0) == 0 || errno == EPERM
+        #endif
     }
 
     private static func sidecarTaken(_ url: URL) -> Bool {
@@ -73,12 +95,24 @@ enum OutputNamer {
     @discardableResult
     private static func claim(_ url: URL) -> Bool {
         let side = sidecar(for: url)
+        #if os(Windows)
+        let handle = side.path.withWindowsWide { CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil) }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { return false }
+        defer { CloseHandle(handle) }
+        let bytes = Array("\(GetCurrentProcessId())\n".utf8)
+        var written: DWORD = 0
+        let ok = bytes.withUnsafeBytes { raw in
+            WriteFile(handle, raw.baseAddress, DWORD(bytes.count), &written, nil)
+        }
+        return ok
+        #else
         let fd = open(side.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
         guard fd >= 0 else { return false }
         let pid = "\(getpid())\n"
         _ = pid.withCString { write(fd, $0, strlen($0)) }
         close(fd)
         return true
+        #endif
     }
 
 
@@ -155,3 +189,19 @@ extension OutputNamer {
         return dest
     }
 }
+
+#if os(Windows)
+private func windowsAttributes(_ url: URL) -> DWORD? {
+    let attrs = url.path.withWindowsWide { GetFileAttributesW($0) }
+    if attrs == INVALID_FILE_ATTRIBUTES { return nil }
+    return attrs
+}
+
+extension String {
+    func withWindowsWide<T>(_ body: (UnsafePointer<WCHAR>) -> T) -> T {
+        var utf16 = Array(self.utf16)
+        utf16.append(0)
+        return utf16.withUnsafeBufferPointer { body($0.baseAddress!) }
+    }
+}
+#endif

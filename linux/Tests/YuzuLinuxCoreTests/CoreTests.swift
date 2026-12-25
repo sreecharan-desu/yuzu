@@ -69,16 +69,16 @@ final class SubtitleTests: XCTestCase {
 }
 
 final class PlannerTests: XCTestCase {
-    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "convert": "/usr/bin/convert", "rsvg-convert": "/usr/bin/rsvg-convert", "pandoc": "/usr/bin/pandoc",
+    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "magick": "/usr/bin/magick", "convert": "/usr/bin/convert", "rsvg-convert": "/usr/bin/rsvg-convert", "pandoc": "/usr/bin/pandoc",
                               "tar": "/usr/bin/tar", "zip": "/usr/bin/zip", "unzip": "/usr/bin/unzip"])
     let scratch = URL(fileURLWithPath: "/tmp/scratch")
 
     func testImageUsesImageMagickAndFlattensJpeg() {
         let s = Planner.plan(URL(fileURLWithPath: "/x/a.png"), to: .jpg, dest: URL(fileURLWithPath: "/x/a.jpg"), scratch: scratch, tools: tools)
         guard case .run(let cmds, _) = s else { return XCTFail("\(s)") }
-        XCTAssertEqual(cmds[0].tool, "/usr/bin/convert")
+        XCTAssertEqual(cmds[0].tool, "/usr/bin/magick")
         XCTAssertTrue(cmds[0].args.contains("remove"))
-        XCTAssertEqual(cmds[0].args.last, "jpg:/x/a.jpg")
+        XCTAssertEqual(cmds[0].args.last, "jpg:" + Platform.imageMagickPath("/x/a.jpg"))
     }
 
     func testSvgUsesRsvgConvert() {
@@ -89,13 +89,18 @@ final class PlannerTests: XCTestCase {
 
         let jpg = Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .jpg, dest: URL(fileURLWithPath: "/x/a.jpg"), scratch: scratch, tools: tools)
         guard case .run(let jpgCmds, _) = jpg else { return XCTFail("\(jpg)") }
-        XCTAssertEqual(jpgCmds.map(\.tool), ["/usr/bin/rsvg-convert", "/usr/bin/convert"])
+        XCTAssertEqual(jpgCmds.map(\.tool), ["/usr/bin/rsvg-convert", "/usr/bin/magick"])
         XCTAssertEqual(jpgCmds[0].args.last, "/x/a.svg")
-        XCTAssertEqual(jpgCmds[1].args.last, "jpg:/x/a.jpg")
+        XCTAssertEqual(jpgCmds[1].args.last, "jpg:" + Platform.imageMagickPath("/x/a.jpg"))
     }
 
     func testSvgNeedsRsvgConvert() {
+        // Windows ignores convert.exe, so the planner only reaches the SVG helper when magick is present.
+        #if os(Windows)
+        let noSvg = Tools(paths: ["magick": #"C:\Program Files\ImageMagick\magick.exe"#])
+        #else
         let noSvg = Tools(paths: ["convert": "/usr/bin/convert"])
+        #endif
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .png, dest: URL(fileURLWithPath: "/x/a.png"), scratch: scratch, tools: noSvg), .missing("rsvg-convert"))
     }
 
@@ -104,6 +109,68 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(s, .missing("ffmpeg"))
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.pptx"), to: .pdf, dest: URL(fileURLWithPath: "/x/a.pdf"), scratch: scratch, tools: tools), .missing("soffice"))
     }
+
+    func testReadyTargetsSkipFormatsThatNeedMissingEngines() {
+        let none = Tools(paths: [:])
+        let srt = URL(fileURLWithPath: "/x/talk.srt")
+        XCTAssertEqual(Set(Planner.readyTargets(for: srt, tools: none)), Set([.vtt, .txt]))
+        let deck = URL(fileURLWithPath: "/x/deck.pptx")
+        XCTAssertTrue(Planner.readyTargets(for: deck, tools: none).isEmpty)
+        XCTAssertTrue(Planner.blockedTargets(for: deck, tools: none).contains(where: { $0.0 == .pdf && $0.1 == "soffice" }))
+        let md = URL(fileURLWithPath: "/x/notes.md")
+        XCTAssertTrue(Planner.readyTargets(for: md, tools: none).contains(.html))
+        XCTAssertFalse(Planner.readyTargets(for: md, tools: none).contains(.pdf))
+        #if os(Windows)
+        let png = URL(fileURLWithPath: "/x/photo.png")
+        let ready = Planner.readyTargets(for: png, tools: none)
+        XCTAssertTrue(ready.contains(.jpg))
+        XCTAssertFalse(ready.contains(.png))
+        XCTAssertFalse(ready.contains(.pdf))
+        XCTAssertEqual(ready.contains(.webp), WindowsImaging.canConvert(png, to: .webp))
+        let ffmpegOnly = Tools(paths: ["ffmpeg": #"C:\ffmpeg\ffmpeg.exe"#])
+        XCTAssertEqual(Planner.plan(png, to: .jpg, dest: URL(fileURLWithPath: "/x/photo.jpg"), scratch: scratch, tools: ffmpegOnly), .native(.jpg))
+        #else
+        let png = URL(fileURLWithPath: "/x/photo.png")
+        let ffmpegOnly = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg"])
+        XCTAssertTrue(Planner.readyTargets(for: png, tools: ffmpegOnly).contains(.jpg))
+        XCTAssertFalse(Planner.readyTargets(for: png, tools: none).contains(.jpg))
+        #endif
+    }
+
+    func testMissingOfficeNamesTheInstaller() {
+        let message = PlanError.missingTool("soffice").description
+        XCTAssertTrue(message.contains("soffice"))
+        XCTAssertTrue(message.contains("yuzu doctor"))
+        #if os(Windows)
+        XCTAssertTrue(message.contains("winget install TheDocumentFoundation.LibreOffice"))
+        #endif
+    }
+
+    func testWindowsImagingConvertsPngToJpegWithoutImageMagick() throws {
+        #if os(Windows)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-wic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("photo.png")
+        try Self.opaquePNG.write(to: src)
+        let dest = dir.appendingPathComponent("photo.jpg")
+        try WindowsImaging.convert(src, to: .jpg, dest: dest)
+        XCTAssertTrue(FormatCheck.matches(dest, target: .jpg))
+        let png = dir.appendingPathComponent("back.png")
+        try WindowsImaging.convert(dest, to: .png, dest: png)
+        XCTAssertTrue(FormatCheck.matches(png, target: .png))
+        for target in [Target.bmp, .gif, .tiff] {
+            let out = dir.appendingPathComponent("photo.\(target.ext)")
+            try WindowsImaging.convert(src, to: target, dest: out)
+            XCTAssertTrue(FormatCheck.matches(out, target: target), target.cliName)
+        }
+        #endif
+    }
+
+    /// 1x1 opaque PNG. Lets the Windows image tests run when ImageMagick is not installed.
+    static let opaquePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP438DwHwAGgAJ/zxIJ8QAAAABJRU5ErkJggg==")!
+    /// 2x1 PNG: opaque red, then a fully transparent pixel.
+    static let alphaPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR42mP4z8AARAwMAAz8Af/lhqjSAAAAAElFTkSuQmCC")!
 
     func testNativePaths() {
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.srt"), to: .vtt, dest: URL(fileURLWithPath: "/x/a.vtt"), scratch: scratch, tools: tools), .native(.vtt))
@@ -162,9 +229,73 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: out, encoding: .utf8), "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhi\n")
     }
 
+    func testWindowsStockMachineConvertsImagesAndNamesMissingOffice() throws {
+        #if os(Windows)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-stock-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tar = #"C:\Windows\System32\tar.exe"#
+        let runner = Runner(tools: Tools(paths: ["tar": tar]))
+
+        let png = dir.appendingPathComponent("photo.png")
+        try PlannerTests.opaquePNG.write(to: png)
+        let jpg = try runner.convert(png, to: .jpg)
+        XCTAssertEqual(jpg.lastPathComponent, "photo.jpg")
+        XCTAssertTrue(FormatCheck.matches(jpg, target: .jpg))
+
+        let again = try runner.convert(png, to: .jpg)
+        XCTAssertEqual(again.lastPathComponent, "photo 2.jpg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: jpg.path))
+
+        let alpha = dir.appendingPathComponent("fade.png")
+        try PlannerTests.alphaPNG.write(to: alpha)
+        let flatBmp = try runner.convert(alpha, to: .bmp)
+        let pixels = try Self.bmpPixels(flatBmp)
+        XCTAssertEqual(pixels.count, 2)
+        XCTAssertGreaterThan(pixels[1].r, 240)
+        XCTAssertGreaterThan(pixels[1].g, 240)
+        XCTAssertGreaterThan(pixels[1].b, 240)
+        let flat = try runner.convert(alpha, to: .jpg)
+        XCTAssertTrue(FormatCheck.matches(flat, target: .jpg))
+
+        let deck = dir.appendingPathComponent("deck.pptx")
+        try Data("not a deck".utf8).write(to: deck)
+        XCTAssertThrowsError(try runner.convert(deck, to: .pdf)) { error in
+            let text = "\(error)"
+            XCTAssertTrue(text.contains("soffice"), text)
+            XCTAssertTrue(text.contains("winget install TheDocumentFoundation.LibreOffice"), text)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("deck.pdf").path))
+
+        let bad = dir.appendingPathComponent("broken.png")
+        try Data("not an image".utf8).write(to: bad)
+        XCTAssertThrowsError(try runner.convert(bad, to: .jpg))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("broken.jpg").path))
+
+        let group = DispatchGroup()
+        let results = ResultBox()
+        for i in 0..<6 {
+            group.enter()
+            DispatchQueue.global().async {
+                defer { group.leave() }
+                let src = dir.appendingPathComponent("shot-\(i).png")
+                do {
+                    try PlannerTests.opaquePNG.write(to: src)
+                    let out = try runner.convert(src, to: .bmp)
+                    results.add(FormatCheck.matches(out, target: .bmp))
+                } catch {
+                    results.add(false)
+                }
+            }
+        }
+        group.wait()
+        XCTAssertEqual(results.ok, 6)
+        #endif
+    }
+
     func testFolderToZip() throws {
         let tools = Tools.detect()
-        guard tools.path("zip") != nil else { throw XCTSkip("zip not installed") }
+        guard tools.zipWriter != nil else { throw XCTSkip("zip not installed") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-zip-\(UUID().uuidString)")
         let folder = dir.appendingPathComponent("stuff", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -172,5 +303,36 @@ final class RunnerTests: XCTestCase {
         try "a".write(to: folder.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
         let out = try Runner(tools: tools).convert(folder, to: .zip)
         XCTAssertEqual(out.lastPathComponent, "stuff.zip")
+    }
+
+    static func bmpPixels(_ url: URL) throws -> [(r: Int, g: Int, b: Int)] {
+        let data = try Data(contentsOf: url)
+        guard data.count > 54, data.starts(with: Array("BM".utf8)) else {
+            throw NSError(domain: "bmp", code: 1)
+        }
+        let offset = Int(data[10]) | Int(data[11]) << 8 | Int(data[12]) << 16 | Int(data[13]) << 24
+        let width = Int(data[18]) | Int(data[19]) << 8 | Int(data[20]) << 16 | Int(data[21]) << 24
+        let bpp = Int(data[28]) | Int(data[29]) << 8
+        let bytes = max(bpp / 8, 3)
+        let stride = ((width * bytes + 3) / 4) * 4
+        var pixels: [(r: Int, g: Int, b: Int)] = []
+        for x in 0..<width {
+            let i = offset + x * bytes
+            guard i + 2 < data.count else { throw NSError(domain: "bmp", code: 2, userInfo: ["bpp": bpp, "stride": stride, "offset": offset, "count": data.count]) }
+            pixels.append((Int(data[i + 2]), Int(data[i + 1]), Int(data[i])))
+        }
+        return pixels
+    }
+}
+
+final class ResultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var passed = 0
+    func add(_ ok: Bool) {
+        lock.lock(); if ok { passed += 1 }; lock.unlock()
+    }
+    var ok: Int {
+        lock.lock(); defer { lock.unlock() }
+        return passed
     }
 }

@@ -1,5 +1,5 @@
 // swift-tools-version:5.10
-// linux build of yuzu. the mac app is built from project.yml (xcodegen), not from this file.
+// linux and windows build of yuzu. the mac app is built from project.yml (xcodegen), not from this file.
 import PackageDescription
 
 let package = Package(

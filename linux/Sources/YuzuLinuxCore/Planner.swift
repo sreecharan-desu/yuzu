@@ -26,7 +26,9 @@ public enum PlanError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unsupported(let s), .failed(let s): return s
-        case .missingTool(let t): return "needs \(t)" + (Tools.installHint[t].map { " (\($0))" } ?? "")
+        case .missingTool(let t):
+            let hint = Tools.installHint[t].map { " (\($0))" } ?? ""
+            return "needs \(t)\(hint). Run yuzu doctor to see what is installed."
         case .unreadable(let s): return "could not read \(s)"
         }
     }
@@ -42,33 +44,43 @@ public enum Planner {
         let s = src.path, d = dest.path
         switch kind {
         case .image:
-            guard let im = tools.imageMagick else { return .missing("magick") }
             let ext = src.pathExtension.lowercased()
-            if ["heic", "heif"].contains(ext), !tools.capabilities.heic { return .missing("heic") }
-            if t == .avif, !tools.capabilities.avif { return .missing("avif") }
-            var cmds: [Command] = []
-            var input = s
-            // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
-            // librsvg2-bin fails with an install hint instead of a delegate error.
-            if ext == "svg" {
-                guard let rsvg = tools.path("rsvg-convert") else { return .missing("rsvg-convert") }
-                if t == .png {
-                    return .run([Command(rsvg, ["-o", d, s])], produced: dest)
+            if let im = tools.imageMagick {
+                if ["heic", "heif"].contains(ext), !tools.capabilities.heic { return .missing("heic") }
+                if t == .avif, !tools.capabilities.avif { return .missing("avif") }
+                var cmds: [Command] = []
+                var input = s
+                // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
+                // librsvg2-bin fails with an install hint instead of a delegate error.
+                if ext == "svg" {
+                    guard let rsvg = tools.path("rsvg-convert") else { return .missing("rsvg-convert") }
+                    if t == .png {
+                        return .run([Command(rsvg, ["-o", d, s])], produced: dest)
+                    }
+                    let raster = scratch.appendingPathComponent("svg.png")
+                    cmds.append(Command(rsvg, ["-o", raster.path, s]))
+                    input = raster.path
+                } else if ext == "gif", t != .gif {
+                    input = s + "[0]"
                 }
-                let raster = scratch.appendingPathComponent("svg.png")
-                cmds.append(Command(rsvg, ["-o", raster.path, s]))
-                input = raster.path
-            } else if ext == "gif", t != .gif {
-                input = s + "[0]"
+                // flatten onto white for formats without alpha, first frame only for stills from a gif
+                var args = [Platform.imageMagickPath(input)]
+                if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
+                if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
+                // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
+                // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
+                cmds.append(Command(im, args + ["\(t.rawValue):\(Platform.imageMagickPath(d))"]))
+                return .run(cmds, produced: dest)
             }
-            // flatten onto white for formats without alpha, first frame only for stills from a gif
-            var args = [input]
-            if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
-            if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
-            // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
-            // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
-            cmds.append(Command(im, args + ["\(t.rawValue):\(d)"]))
-            return .run(cmds, produced: dest)
+            #if os(Windows)
+            // Prefer the codecs already in Windows so a PC without ImageMagick still converts stills.
+            if WindowsImaging.canConvert(src, to: t) { return .native(t) }
+            #endif
+            if let ff = tools.path("ffmpeg"), ffmpegImageTargets.contains(t) {
+                // ffmpeg covers stills Windows cannot write, such as WebP on a PC without that encoder.
+                return .run([Command(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s, "-frames:v", "1", d])], produced: dest)
+            }
+            return .missing("magick")
 
         case .video, .audio:
             guard let ff = tools.path("ffmpeg") else { return .missing("ffmpeg") }
@@ -185,21 +197,21 @@ public enum Planner {
             let ext = src.lastPathComponent.lowercased()
             if t == .extract {
                 if ext.hasSuffix(".zip") {
-                    guard let u = tools.path("unzip") else { return .missing("unzip") }
-                    return .run([Command("/bin/mkdir", ["-p", "--", d]), Command(u, ["-q", "-d", d, "--", s])], produced: dest)
+                    guard let cmds = unzipCommands(archive: s, dest: d, tools: tools) else { return .missing("unzip") }
+                    return .run([mkdirCommand(d)] + cmds, produced: dest)
                 }
                 guard let tar = tools.path("tar") else { return .missing("tar") }
-                return .run([Command("/bin/mkdir", ["-p", "--", d]), Command(tar, ["-xf", s, "-C", d, "--no-same-owner"])], produced: dest)
+                return .run([mkdirCommand(d), Command(tar, tarExtractArgs(archive: s, dest: d))], produced: dest)
             }
             // repack: extract to scratch, then pack that folder
             let inner = scratch.appendingPathComponent("x", isDirectory: true)
-            var cmds: [Command] = [Command("/bin/mkdir", ["-p", "--", inner.path])]
+            var cmds: [Command] = [mkdirCommand(inner.path)]
             if ext.hasSuffix(".zip") {
-                guard let u = tools.path("unzip") else { return .missing("unzip") }
-                cmds.append(Command(u, ["-q", "-d", inner.path, "--", s]))
+                guard let unzip = unzipCommands(archive: s, dest: inner.path, tools: tools) else { return .missing("unzip") }
+                cmds += unzip
             } else {
                 guard let tar = tools.path("tar") else { return .missing("tar") }
-                cmds.append(Command(tar, ["-xf", s, "-C", inner.path, "--no-same-owner"]))
+                cmds.append(Command(tar, tarExtractArgs(archive: s, dest: inner.path)))
             }
             guard let pack = packCommands(folder: inner, contentsOnly: true, to: t, dest: dest, tools: tools) else { return .missing(t == .zip ? "zip" : "tar") }
             return .run(cmds + pack, produced: dest)
@@ -217,8 +229,31 @@ public enum Planner {
         var args = ["--headless"]
         if let i = infilter { args.append("--infilter=\(i)") }
         // a private profile so a running libreoffice window doesn't swallow the job
-        args += ["-env:UserInstallation=file://\(scratch.path)/profile", "--convert-to", filter, "--outdir", scratch.path, s]
+        args += ["-env:UserInstallation=\(Platform.fileURL(scratch.path))/profile", "--convert-to", filter, "--outdir", scratch.path, s]
         return Command(o, args)
+    }
+
+    static func mkdirCommand(_ path: String) -> Command {
+        Command("yuzu-mkdir", [path])
+    }
+
+    static func tarExtractArgs(archive: String, dest: String) -> [String] {
+        #if os(Windows)
+        // bsdtar on Windows has no --no-same-owner.
+        return ["-xf", archive, "-C", dest]
+        #else
+        return ["-xf", archive, "-C", dest, "--no-same-owner"]
+        #endif
+    }
+
+    static func unzipCommands(archive: String, dest: String, tools: Tools) -> [Command]? {
+        if let unzip = tools.path("unzip") {
+            return [Command(unzip, ["-q", "-d", dest, "--", archive])]
+        }
+        if let tar = tools.path("tar") {
+            return [Command(tar, tarExtractArgs(archive: archive, dest: dest))]
+        }
+        return nil
     }
 
     static func packCommands(folder: URL, contentsOnly: Bool, to t: Target, dest: URL, tools: Tools) -> [Command]? {
@@ -226,13 +261,51 @@ public enum Planner {
         let item = contentsOnly ? "." : folder.lastPathComponent
         switch t {
         case .zip:
-            guard let z = tools.path("zip") else { return nil }
-            return [Command(z, ["-qr", "-X", dest.path, "-x", "*.DS_Store", "--", item], cwd: cwd)]
+            if let z = tools.path("zip") {
+                return [Command(z, ["-qr", "-X", dest.path, "-x", "*.DS_Store", "--", item], cwd: cwd)]
+            }
+            guard let tar = tools.path("tar") else { return nil }
+            // bsdtar writes zip when the destination ends in .zip and -a is set.
+            return [Command(tar, ["-a", "-cf", dest.path, "--exclude", ".DS_Store", "--", item], cwd: cwd)]
         case .tar, .tgz:
             guard let tar = tools.path("tar") else { return nil }
             return [Command(tar, [t == .tgz ? "-czf" : "-cf", dest.path, "--", item], cwd: cwd)]
         default: return nil
         }
+    }
+
+    static let ffmpegImageTargets: Set<Target> = [.jpg, .png, .webp, .tiff, .gif, .bmp]
+
+    /// Formats `src` can become with the engines installed right now.
+    public static func readyTargets(for src: URL, tools: Tools) -> [Target] {
+        let scratch = FileManager.default.temporaryDirectory
+        return Catalog.targets(for: Kind.of(src), sourceExt: sourceExt(src)).filter { t in
+            let dest = scratch.appendingPathComponent("yuzu-plan.\(t.ext.isEmpty ? "out" : t.ext)")
+            switch plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
+            case .missing, .unsupported: return false
+            default: return true
+            }
+        }
+    }
+
+    /// Formats the catalog offers that need an engine which is not installed.
+    public static func blockedTargets(for src: URL, tools: Tools) -> [(Target, String)] {
+        let ready = Set(readyTargets(for: src, tools: tools))
+        let scratch = FileManager.default.temporaryDirectory
+        return Catalog.targets(for: Kind.of(src), sourceExt: sourceExt(src)).compactMap { t in
+            guard !ready.contains(t) else { return nil }
+            let dest = scratch.appendingPathComponent("yuzu-plan.\(t.ext.isEmpty ? "out" : t.ext)")
+            if case .missing(let tool) = plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
+                return (t, tool)
+            }
+            return nil
+        }
+    }
+
+    static func sourceExt(_ src: URL) -> String {
+        let name = src.lastPathComponent.lowercased()
+        if name.hasSuffix(".tar.gz") { return "tar.gz" }
+        return src.pathExtension.lowercased()
     }
 
     /// Where the output for `src` goes: next to it, never overwriting (shared OutputNamer).

@@ -1,6 +1,8 @@
 import Foundation
 #if canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// Tracks helpers and scratch folders so SIGINT can stop them and clean up.
@@ -17,6 +19,14 @@ final class JobControl: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !installed else { return }
         installed = true
+        #if os(Windows)
+        SetConsoleCtrlHandler({ event in
+            if event == DWORD(CTRL_C_EVENT) || event == DWORD(CTRL_BREAK_EVENT) || event == DWORD(CTRL_CLOSE_EVENT) {
+                JobControl.shared.cancelAndExit(130)
+            }
+            return true
+        }, true)
+        #else
         signal(SIGINT, SIG_IGN)
         signal(SIGTERM, SIG_IGN)
         let intSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
@@ -26,6 +36,7 @@ final class JobControl: @unchecked Sendable {
         intSrc.resume()
         termSrc.resume()
         sources = [intSrc, termSrc]
+        #endif
     }
 
     func add(scratch: URL) {
@@ -55,7 +66,7 @@ final class JobControl: @unchecked Sendable {
         for p in procs {
             let deadline = Date().addingTimeInterval(2)
             while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-            if p.isRunning { Self.killGroup(p, SIGKILL) }
+            if p.isRunning { Self.killGroup(p, force: true) }
             p.waitUntilExit()
         }
         for dir in dirs { try? FileManager.default.removeItem(at: dir) }
@@ -63,15 +74,26 @@ final class JobControl: @unchecked Sendable {
     }
 
     static func stop(_ p: Process) {
-        killGroup(p, SIGTERM)
+        killGroup(p, force: false)
         if p.isRunning { p.terminate() }
     }
 
-    static func killGroup(_ p: Process, _ sig: Int32) {
+    static func killGroup(_ p: Process, force: Bool) {
         let pid = p.processIdentifier
         guard pid > 0 else { return }
+        #if os(Windows)
+        let killer = Process()
+        killer.executableURL = URL(fileURLWithPath: #"C:\Windows\System32\taskkill.exe"#)
+        killer.arguments = force ? ["/PID", "\(pid)", "/T", "/F"] : ["/PID", "\(pid)", "/T"]
+        killer.standardOutput = FileHandle.nullDevice
+        killer.standardError = FileHandle.nullDevice
+        try? killer.run()
+        killer.waitUntilExit()
+        #else
+        let sig = force ? SIGKILL : SIGTERM
         _ = kill(-pid, sig)
         _ = kill(pid, sig)
+        #endif
     }
 }
 
@@ -90,6 +112,8 @@ public struct Runner: Sendable {
             JobControl.shared.remove(scratch: scratch)
         }
         let dest = Planner.destination(for: src, to: t)
+        let destWasPresent = OutputNamer.pathExists(dest)
+        var keepDest = destWasPresent
         defer { OutputNamer.release(dest) }
 
         if Kind.of(src) == .archive {
@@ -102,6 +126,18 @@ public struct Runner: Sendable {
             case .missing(let tool): throw PlanError.missingTool(tool)
             case .native(let target):
                 try refuseSymlink(dest)
+                #if os(Windows)
+                if Kind.of(src) == .image {
+                    let partial = dest.deletingLastPathComponent()
+                        .appendingPathComponent(".yuzu-image-\(UUID().uuidString).\(target.ext)")
+                    defer { try? FileManager.default.removeItem(at: partial) }
+                    try WindowsImaging.convert(src, to: target, dest: partial)
+                    if OutputNamer.pathExists(dest) { keepDest = true }
+                    try publishNewFile(partial, to: dest)
+                    try verifyOutput(dest, target: target, beside: src)
+                    return dest
+                }
+                #endif
                 try Native.convert(src, to: target, dest: dest)
                 try refuseEscapingOutput(dest, beside: src)
                 return dest
@@ -127,10 +163,32 @@ public struct Runner: Sendable {
                 return dest
             }
         } catch {
-            if OutputNamer.pathExists(dest), !OutputNamer.isSymlink(dest) {
-                // leave a finished file; remove a partial write we created at dest
+            // A failed helper can leave a partial file at the reserved name. Remove only what this job created.
+            if !keepDest, OutputNamer.pathExists(dest), !OutputNamer.isSymlink(dest) {
+                try? FileManager.default.removeItem(at: dest)
             }
             throw error
+        }
+    }
+
+    /// Moves a finished image into the reserved name without replacing a file that appeared meanwhile.
+    private func publishNewFile(_ produced: URL, to dest: URL) throws {
+        if OutputNamer.pathExists(dest) {
+            throw PlanError.failed("\(dest.lastPathComponent) already exists")
+        }
+        #if os(Windows)
+        let linked = produced.path.withWindowsWide { src in
+            dest.path.withWindowsWide { dst in CreateHardLinkW(dst, src, nil) }
+        }
+        if !linked {
+            throw PlanError.failed("could not save \(dest.lastPathComponent)")
+        }
+        #else
+        try FileManager.default.moveItem(at: produced, to: dest)
+        #endif
+        if OutputNamer.isSymlink(dest) {
+            try? FileManager.default.removeItem(at: dest)
+            throw PlanError.failed("refusing to write through a symlink at \(dest.lastPathComponent)")
         }
     }
 
@@ -160,9 +218,16 @@ public struct Runner: Sendable {
         p.standardOutput = out
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
+        if c.tool == "yuzu-mkdir" {
+            guard let path = c.args.first else { throw PlanError.failed("mkdir needs a path") }
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+            return ("", "")
+        }
         try p.run()
         let pid = p.processIdentifier
+        #if !os(Windows)
         if pid > 0 { _ = setpgid(pid, pid) }
+        #endif
         JobControl.shared.track(p)
         defer { JobControl.shared.untrack(p) }
 
@@ -188,7 +253,7 @@ public struct Runner: Sendable {
         if waiter.wait(timeout: .now() + timeout) == .timedOut {
             JobControl.stop(p)
             _ = waiter.wait(timeout: .now() + 5)
-            if p.isRunning { JobControl.killGroup(p, SIGKILL) }
+            if p.isRunning { JobControl.killGroup(p, force: true) }
             _ = readers.wait(timeout: .now() + 2)
             throw PlanError.failed("\((c.tool as NSString).lastPathComponent) took too long and was stopped")
         }
@@ -227,7 +292,7 @@ public struct Runner: Sendable {
     private func refuseEscapingOutput(_ dest: URL, beside src: URL) throws {
         let folder = src.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
         let written = dest.resolvingSymlinksInPath().standardizedFileURL.path
-        if written != folder && !written.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") {
+        if !Platform.contains(folder, written) {
             try? FileManager.default.removeItem(at: dest)
             throw PlanError.failed("output path resolved outside the source folder")
         }
@@ -293,11 +358,21 @@ public enum Native {
         try text.write(to: tmp, atomically: true, encoding: .utf8)
         do {
             // link fails if dest appeared, including as a symlink, so two processes cannot clobber one name.
-        if link(tmp.path, dest.path) != 0 {
+            #if os(Windows)
+            let linked = tmp.path.withWindowsWide { src in
+                dest.path.withWindowsWide { dst in CreateHardLinkW(dst, src, nil) }
+            }
+            if !linked {
+                try? FileManager.default.removeItem(at: tmp)
+                throw PlanError.failed("\(dest.lastPathComponent) already exists")
+            }
+            #else
+            if link(tmp.path, dest.path) != 0 {
+                try? FileManager.default.removeItem(at: tmp)
+                throw PlanError.failed("\(dest.lastPathComponent) already exists")
+            }
+            #endif
             try? FileManager.default.removeItem(at: tmp)
-            throw PlanError.failed("\(dest.lastPathComponent) already exists")
-        }
-        try? FileManager.default.removeItem(at: tmp)
         } catch {
             try? FileManager.default.removeItem(at: tmp)
             throw error

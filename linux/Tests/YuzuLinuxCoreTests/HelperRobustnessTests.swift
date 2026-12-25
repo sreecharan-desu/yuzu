@@ -6,6 +6,7 @@ final class HelperRobustnessTests: XCTestCase {
     let scratch = URL(fileURLWithPath: "/tmp/scratch")
     let full = Tools(paths: [
         "ffmpeg": "/usr/bin/ffmpeg",
+        "magick": "/usr/bin/magick",
         "convert": "/usr/bin/convert",
         "rsvg-convert": "/usr/bin/rsvg-convert",
         "pandoc": "/usr/bin/pandoc",
@@ -78,14 +79,20 @@ final class HelperRobustnessTests: XCTestCase {
     }
 
     func testMissingHintsNameTheAptPackage() {
+        #if os(Windows)
+        XCTAssertEqual(PlanError.missingTool("soffice").description.contains("LibreOffice"), true)
+        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (winget install oschwartz10612.Poppler). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (Windows tar can pack and unpack zip and tar). Run yuzu doctor to see what is installed.")
+        #else
         XCTAssertEqual(PlanError.missingTool("soffice").description.contains("libreoffice-writer"), true)
-        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (sudo apt install poppler-utils)")
-        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (sudo apt install unzip)")
-        XCTAssertEqual(PlanError.missingTool("heic").description, "needs heic (sudo apt install libheif-plugin-libde265)")
+        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (sudo apt install poppler-utils). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (sudo apt install unzip). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("heic").description, "needs heic (sudo apt install libheif-plugin-libde265). Run yuzu doctor to see what is installed.")
+        #endif
     }
 
     func testDoctorFailsWhenAConversionEngineIsMissing() {
-        let tools = Tools(paths: ["convert": "/usr/bin/convert", "tar": "/bin/tar"], capabilities: .none)
+        let tools = Tools(paths: ["magick": "/usr/bin/magick", "convert": "/usr/bin/convert", "tar": "/bin/tar"], capabilities: .none)
         let items = Doctor.items(tools: tools)
         XCTAssertFalse(Doctor.complete(items))
         let text = Doctor.render(items)
@@ -96,7 +103,7 @@ final class HelperRobustnessTests: XCTestCase {
     }
 
     func testDoctorTreatsConvertAsImageMagick() {
-        let tools = Tools(paths: [
+        var paths = [
             "convert": "/usr/bin/convert",
             "rsvg-convert": "/usr/bin/rsvg-convert",
             "ffmpeg": "/usr/bin/ffmpeg",
@@ -107,9 +114,16 @@ final class HelperRobustnessTests: XCTestCase {
             "zip": "/usr/bin/zip",
             "unzip": "/usr/bin/unzip",
             "tar": "/bin/tar",
-        ])
-        let items = Doctor.items(tools: tools)
+        ]
+        #if os(Windows)
+        paths["magick"] = "/usr/bin/magick"
+        #endif
+        let items = Doctor.items(tools: Tools(paths: paths))
+        #if os(Windows)
+        XCTAssertEqual(items.first { $0.name == "imagemagick" }?.found, "/usr/bin/magick")
+        #else
         XCTAssertEqual(items.first { $0.name == "imagemagick" }?.found, "/usr/bin/convert")
+        #endif
         XCTAssertTrue(Doctor.complete(items))
     }
 

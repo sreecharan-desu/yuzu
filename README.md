@@ -2,7 +2,7 @@
 
 Yuzu is a macOS menu bar app for files. Drag a file, tap a modifier key, and drop it on a ring option. The result is saved next to the original and never overwrites an existing file.
 
-A Linux command-line build uses the same naming, Markdown, subtitle, and CSV helpers. Site: [yuzu-blush.vercel.app](https://yuzu-blush.vercel.app)
+Linux and Windows command-line builds use the same naming, Markdown, subtitle, and CSV helpers. Site: [yuzu-blush.vercel.app](https://yuzu-blush.vercel.app)
 
 <p align="center">
   <img src="docs/hero.jpg" width="100%" alt="Yuzu convert ring open under the pointer">
@@ -53,17 +53,33 @@ sudo apt install libreoffice-writer libreoffice-calc libreoffice-impress libreof
 
 Linux notes: [docs/linux.md](docs/linux.md).
 
+### Windows
+
+Download `yuzu-<version>-windows-x64.zip` and `yuzu-windows.sha256` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). Check the hash, unpack the zip, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+yuzu doctor
+yuzu convert talk.srt --to vtt
+```
+
+Subtitles, Markdown, CSV, zip, tar, and the still images Windows already supports work without extra installs. `yuzu doctor` lists optional engines such as LibreOffice, and `yuzu targets` only offers formats those engines can make right now.
+
+Windows notes: [docs/windows.md](docs/windows.md).
+
 ## Use
 
 On the Mac, drag one or more files and tap the shortcut for Convert, Tools, or Actions.
 
-On Linux:
+On Linux and Windows:
 
 ```sh
 yuzu targets file.heic
 yuzu convert *.srt --to vtt
 yuzu pick *.png
 ```
+
+On Windows you can also right-click files and choose **Send to → Convert with Yuzu**.
 
 ## Build
 
@@ -85,16 +101,24 @@ scripts/build-linux.sh
 (cd dist && sha256sum -c yuzu-linux.sha256)
 ```
 
+Windows needs the Swift toolchain and the Visual Studio C++ build tools.
+
+```powershell
+swift test
+powershell -File scripts/build-windows.ps1
+```
+
 ## Layout
 
 ```
 Yuzu/          macOS app
-linux/         Linux CLI, tests, and packaging
+linux/         Linux and Windows CLI, tests, and Linux packaging
+windows/       Windows packaging
 scripts/       build, disk image, and fixtures
-docs/          screenshots, signing, and Linux notes
+docs/          screenshots, signing, Linux notes, and Windows notes
 ```
 
-`linux/Sources/YuzuLinuxCore/Shared/` links `Yuzu/Jobs/Markdown.swift` and `Yuzu/Jobs/OutputNamer.swift`, so both builds compile the same sources.
+`linux/Sources/YuzuLinuxCore/Shared/` links `Yuzu/Jobs/Markdown.swift` and `Yuzu/Jobs/OutputNamer.swift`, so the Mac app and the command-line builds compile the same sources.
 
 ## Test
 
@@ -102,7 +126,7 @@ docs/          screenshots, signing, and Linux notes
 swift test
 ```
 
-CI builds the Mac app on `macos-latest` and runs the Linux tests and package on Ubuntu 24.04.
+CI builds the Mac app on `macos-latest`, runs the Linux tests and package on Ubuntu 24.04, and runs the Windows tests and package on `windows-latest`.
 
 ## License
 

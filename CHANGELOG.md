@@ -7,6 +7,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Added
+- Windows command line build (`yuzu.exe`), with a per-user installer and Send to > Convert with Yuzu.
+- Windows converts the still images its codecs support, including JPEG, PNG, BMP, GIF and TIFF, so ImageMagick is optional for those formats. Transparent pixels become white in JPEG and BMP.
+- `yuzu targets` and `yuzu pick` list formats that can run with the engines installed now, and say which extra engine the other formats need.
 - Spreadsheet CSV, TSV, XLSX, ODS and PDF conversions work without LibreOffice. LibreOffice is still used for layout when it is installed, and for old `.xls` files.
 - PowerPoint `.pptx` and OpenDocument `.odp` convert to PDF, images, PPTX and ODP without LibreOffice. PDF to PowerPoint and PDF to Excel also work without it.
 - Word `.doc` converts to DOCX without LibreOffice. Pages files fall back to the preview PDF inside the package when Pages and LibreOffice are both missing.
