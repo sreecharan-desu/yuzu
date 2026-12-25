@@ -119,11 +119,15 @@ jobs:
       - name: Smoke test the packaged binary
         shell: pwsh
         run: |
+          # GitHub's pwsh shell treats a non-zero native exit as a terminating error.
+          # The missing-LibreOffice check expects yuzu to exit 1, so read the code ourselves.
+          $PSNativeCommandUseErrorActionPreference = $false
           $zip = Get-ChildItem dist\yuzu-*-windows-*.zip | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP "yuzu-smoke"
           Expand-Archive $zip.FullName $dir
           $exe = Get-ChildItem $dir -Recurse -Filter yuzu.exe | Select-Object -First 1
           & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "yuzu --version failed" }
           $srt = Join-Path $dir "a.srt"
           Set-Content -Path $srt -Value "1`n00:00:01,000 --> 00:00:02,000`nhi`n" -Encoding utf8
           & $exe.FullName convert $srt --to vtt
@@ -138,13 +142,18 @@ jobs:
           $head = [IO.File]::ReadAllBytes($jpg)[0..2]
           if ($head[0] -ne 0xFF -or $head[1] -ne 0xD8 -or $head[2] -ne 0xFF) { throw "jpg output is not a jpeg" }
           $doctor = & $exe.FullName doctor | Out-String
+          Write-Host $doctor
+          if ($LASTEXITCODE -ne 0) { throw "yuzu doctor failed" }
           if ($doctor -match "missing\s+soffice") {
             $deck = Join-Path $dir "deck.pptx"
             Set-Content -Path $deck -Value "not a deck" -Encoding ascii
             $officeErr = Join-Path $dir "office-err.txt"
             & $exe.FullName convert $deck --to pdf 2> $officeErr
-            if ($LASTEXITCODE -eq 0) { throw "pptx to pdf succeeded without LibreOffice" }
-            if (-not (Select-String -Path $officeErr -Pattern "soffice" -Quiet)) { throw "missing LibreOffice error did not name soffice" }
+            $officeCode = $LASTEXITCODE
+            $officeText = if (Test-Path $officeErr) { Get-Content $officeErr -Raw } else { "" }
+            Write-Host $officeText
+            if ($officeCode -eq 0) { throw "pptx to pdf succeeded without LibreOffice" }
+            if ($officeText -notmatch "soffice") { throw "missing LibreOffice error did not name soffice" }
           }
 
       - name: Upload build
