@@ -17,7 +17,7 @@ AppKit, SwiftUI, ImageIO, PDFKit, Vision and the other apple frameworks the mac 
 - `scripts/build-windows.ps1` tests, builds a release `yuzu.exe`, and writes `dist/yuzu-<version>-windows-<arch>.zip` plus `dist/yuzu-windows.sha256`.
 - `windows/packaging/install.ps1` copies the program to `%LOCALAPPDATA%\Programs\Yuzu`, adds that folder to the user PATH, and adds **Send to > Convert with Yuzu**.
 
-engines come from the machine, same idea as homebrew on the mac and apt on linux:
+Yuzu itself needs no extra install. Subtitles, Markdown to HTML or text, CSV and TSV, zip and tar, and JPEG/PNG/BMP/GIF/TIFF conversion work with Windows alone. Other formats use engines already on the machine, same idea as homebrew on the mac and apt on linux. LibreOffice is optional and is not installed with Windows:
 
 ```powershell
 winget install Gyan.FFmpeg

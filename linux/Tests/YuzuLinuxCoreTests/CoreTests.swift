@@ -105,6 +105,47 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.pptx"), to: .pdf, dest: URL(fileURLWithPath: "/x/a.pdf"), scratch: scratch, tools: tools), .missing("soffice"))
     }
 
+    func testReadyTargetsSkipFormatsThatNeedMissingEngines() {
+        let none = Tools(paths: [:])
+        let srt = URL(fileURLWithPath: "/x/talk.srt")
+        XCTAssertEqual(Set(Planner.readyTargets(for: srt, tools: none)), Set([.vtt, .txt]))
+        let deck = URL(fileURLWithPath: "/x/deck.pptx")
+        XCTAssertTrue(Planner.readyTargets(for: deck, tools: none).isEmpty)
+        XCTAssertTrue(Planner.blockedTargets(for: deck, tools: none).contains(where: { $0.0 == .pdf && $0.1 == "soffice" }))
+        let md = URL(fileURLWithPath: "/x/notes.md")
+        XCTAssertTrue(Planner.readyTargets(for: md, tools: none).contains(.html))
+        XCTAssertFalse(Planner.readyTargets(for: md, tools: none).contains(.pdf))
+        #if os(Windows)
+        let png = URL(fileURLWithPath: "/x/photo.png")
+        let ready = Planner.readyTargets(for: png, tools: none)
+        XCTAssertTrue(ready.contains(.jpg))
+        XCTAssertTrue(ready.contains(.png) == false)
+        XCTAssertFalse(ready.contains(.webp))
+        XCTAssertFalse(ready.contains(.pdf))
+        #endif
+    }
+
+    func testWindowsImagingConvertsPngToJpegWithoutImageMagick() throws {
+        #if os(Windows)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-wic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("photo.png")
+        let tools = Tools.detect()
+        guard let im = tools.imageMagick else { throw XCTSkip("need a png fixture maker") }
+        let make = Process()
+        make.executableURL = URL(fileURLWithPath: im)
+        make.arguments = ["-size", "12x10", "xc:orange", src.path]
+        try make.run(); make.waitUntilExit()
+        let dest = dir.appendingPathComponent("photo.jpg")
+        try WindowsImaging.convert(src, to: .jpg, dest: dest)
+        XCTAssertTrue(FormatCheck.matches(dest, target: .jpg))
+        let png = dir.appendingPathComponent("back.png")
+        try WindowsImaging.convert(dest, to: .png, dest: png)
+        XCTAssertTrue(FormatCheck.matches(png, target: .png))
+        #endif
+    }
+
     func testNativePaths() {
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.srt"), to: .vtt, dest: URL(fileURLWithPath: "/x/a.vtt"), scratch: scratch, tools: tools), .native(.vtt))
         XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.md"), to: .html, dest: URL(fileURLWithPath: "/x/a.html"), scratch: scratch, tools: tools), .native(.html))

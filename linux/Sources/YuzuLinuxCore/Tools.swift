@@ -160,6 +160,7 @@ public struct Tools: Sendable {
         let local = env["LOCALAPPDATA"] ?? ""
         var dirs = [
             #"C:\Windows\System32"#,
+            local + #"\Microsoft\WinGet\Links"#,
             pf + #"\Pandoc"#,
             pf + #"\LibreOffice\program"#,
             pf86 + #"\LibreOffice\program"#,

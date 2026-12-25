@@ -124,6 +124,13 @@ public struct Runner: Sendable {
             case .missing(let tool): throw PlanError.missingTool(tool)
             case .native(let target):
                 try refuseSymlink(dest)
+                #if os(Windows)
+                if Kind.of(src) == .image {
+                    try WindowsImaging.convert(src, to: target, dest: dest)
+                    try verifyOutput(dest, target: target, beside: src)
+                    return dest
+                }
+                #endif
                 try Native.convert(src, to: target, dest: dest)
                 try refuseEscapingOutput(dest, beside: src)
                 return dest

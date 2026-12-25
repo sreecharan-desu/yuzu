@@ -26,7 +26,9 @@ public enum PlanError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unsupported(let s), .failed(let s): return s
-        case .missingTool(let t): return "needs \(t)" + (Tools.installHint[t].map { " (\($0))" } ?? "")
+        case .missingTool(let t):
+            let hint = Tools.installHint[t].map { " (\($0))" } ?? ""
+            return "needs \(t)\(hint). Run yuzu doctor to see what is installed."
         case .unreadable(let s): return "could not read \(s)"
         }
     }
@@ -42,31 +44,40 @@ public enum Planner {
         let s = src.path, d = dest.path
         switch kind {
         case .image:
-            guard let im = tools.imageMagick else { return .missing("magick") }
-            let ext = src.pathExtension.lowercased()
-            var cmds: [Command] = []
-            var input = s
-            // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
-            // librsvg2-bin fails with an install hint instead of a delegate error.
-            if ext == "svg" {
-                guard let rsvg = tools.path("rsvg-convert") else { return .missing("rsvg-convert") }
-                if t == .png {
-                    return .run([Command(rsvg, ["-o", d, s])], produced: dest)
+            if let im = tools.imageMagick {
+                let ext = src.pathExtension.lowercased()
+                var cmds: [Command] = []
+                var input = s
+                // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
+                // librsvg2-bin fails with an install hint instead of a delegate error.
+                if ext == "svg" {
+                    guard let rsvg = tools.path("rsvg-convert") else { return .missing("rsvg-convert") }
+                    if t == .png {
+                        return .run([Command(rsvg, ["-o", d, s])], produced: dest)
+                    }
+                    let raster = scratch.appendingPathComponent("svg.png")
+                    cmds.append(Command(rsvg, ["-o", raster.path, s]))
+                    input = raster.path
+                } else if ext == "gif", t != .gif {
+                    input = s + "[0]"
                 }
-                let raster = scratch.appendingPathComponent("svg.png")
-                cmds.append(Command(rsvg, ["-o", raster.path, s]))
-                input = raster.path
-            } else if ext == "gif", t != .gif {
-                input = s + "[0]"
+                // flatten onto white for formats without alpha, first frame only for stills from a gif
+                var args = [Platform.imageMagickPath(input)]
+                if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
+                if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
+                // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
+                // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
+                cmds.append(Command(im, args + ["\(t.rawValue):\(Platform.imageMagickPath(d))"]))
+                return .run(cmds, produced: dest)
             }
-            // flatten onto white for formats without alpha, first frame only for stills from a gif
-            var args = [Platform.imageMagickPath(input)]
-            if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
-            if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
-            // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
-            // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
-            cmds.append(Command(im, args + ["\(t.rawValue):\(Platform.imageMagickPath(d))"]))
-            return .run(cmds, produced: dest)
+            if let ff = tools.path("ffmpeg"), ffmpegImageTargets.contains(t) {
+                // ImageMagick is the preferred image engine. ffmpeg covers the common stills when it is absent.
+                return .run([Command(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s, "-frames:v", "1", d])], produced: dest)
+            }
+            #if os(Windows)
+            if WindowsImaging.canConvert(src, to: t) { return .native(t) }
+            #endif
+            return .missing("magick")
 
         case .video, .audio:
             guard let ff = tools.path("ffmpeg") else { return .missing("ffmpeg") }
@@ -257,6 +268,40 @@ public enum Planner {
             return [Command(tar, [t == .tgz ? "-czf" : "-cf", dest.path, "--", item], cwd: cwd)]
         default: return nil
         }
+    }
+
+    static let ffmpegImageTargets: Set<Target> = [.jpg, .png, .webp, .tiff, .gif, .bmp]
+
+    /// Formats `src` can become with the engines installed right now.
+    public static func readyTargets(for src: URL, tools: Tools) -> [Target] {
+        let scratch = FileManager.default.temporaryDirectory
+        return Catalog.targets(for: Kind.of(src), sourceExt: sourceExt(src)).filter { t in
+            let dest = scratch.appendingPathComponent("yuzu-plan.\(t.ext.isEmpty ? "out" : t.ext)")
+            switch plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
+            case .missing, .unsupported: return false
+            default: return true
+            }
+        }
+    }
+
+    /// Formats the catalog offers that need an engine which is not installed.
+    public static func blockedTargets(for src: URL, tools: Tools) -> [(Target, String)] {
+        let ready = Set(readyTargets(for: src, tools: tools))
+        let scratch = FileManager.default.temporaryDirectory
+        return Catalog.targets(for: Kind.of(src), sourceExt: sourceExt(src)).compactMap { t in
+            guard !ready.contains(t) else { return nil }
+            let dest = scratch.appendingPathComponent("yuzu-plan.\(t.ext.isEmpty ? "out" : t.ext)")
+            if case .missing(let tool) = plan(src, to: t, dest: dest, scratch: scratch, tools: tools) {
+                return (t, tool)
+            }
+            return nil
+        }
+    }
+
+    static func sourceExt(_ src: URL) -> String {
+        let name = src.lastPathComponent.lowercased()
+        if name.hasSuffix(".tar.gz") { return "tar.gz" }
+        return src.pathExtension.lowercased()
     }
 
     /// Where the output for `src` goes: next to it, never overwriting (shared OutputNamer).

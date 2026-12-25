@@ -34,4 +34,6 @@ $shortcut.Save()
 
 Write-Host "installed yuzu to $prefix\yuzu.exe"
 Write-Host "right-click files and choose Send to > Convert with Yuzu"
+Write-Host "LibreOffice, ImageMagick, FFmpeg, Pandoc and Poppler are optional. yuzu doctor shows what is installed."
 & (Join-Path $prefix "yuzu.exe") doctor
+if ($LASTEXITCODE -ne 0) { exit 0 }
