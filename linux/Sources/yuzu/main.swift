@@ -95,6 +95,7 @@ func which(_ name: String) -> String? {
 func capture(_ tool: String, _ args: [String]) -> (Int32, String) {
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: tool); p.arguments = args; p.standardOutput = out
+    p.standardError = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return (-1, "") }
     let data = out.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
@@ -117,11 +118,15 @@ case "-h", "--help", "help":
 
 case "doctor":
     let tools = Tools.detect()
-    for name in ["ffmpeg", "magick", "convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"] {
+    for name in ["ffmpeg", "magick", "convert", "rsvg-convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"] {
         let found = name == "magick" ? tools.imageMagick : tools.path(name)
         if let p = found { print("ok       \(name)  \(p)") }
         else { print("missing  \(name)" + (Tools.installHint[name].map { "  (\($0))" } ?? "")) }
     }
+    if let p = Tools.heicDecoder() { print("ok       heic  \(p)") }
+    else { print("missing  heic  (\(Tools.installHint["heic"]!))") }
+    if let p = Tools.avifEncoder() { print("ok       avif  \(p)") }
+    else { print("missing  avif  (\(Tools.installHint["avif"]!))") }
 
 case "targets":
     let files = urls(args.dropFirst())

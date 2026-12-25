@@ -69,7 +69,7 @@ final class SubtitleTests: XCTestCase {
 }
 
 final class PlannerTests: XCTestCase {
-    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "convert": "/usr/bin/convert", "pandoc": "/usr/bin/pandoc",
+    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "convert": "/usr/bin/convert", "rsvg-convert": "/usr/bin/rsvg-convert", "pandoc": "/usr/bin/pandoc",
                               "tar": "/usr/bin/tar", "zip": "/usr/bin/zip", "unzip": "/usr/bin/unzip"])
     let scratch = URL(fileURLWithPath: "/tmp/scratch")
 
@@ -79,6 +79,24 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(cmds[0].tool, "/usr/bin/convert")
         XCTAssertTrue(cmds[0].args.contains("remove"))
         XCTAssertEqual(cmds[0].args.last, "jpg:/x/a.jpg")
+    }
+
+    func testSvgUsesRsvgConvert() {
+        let png = Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .png, dest: URL(fileURLWithPath: "/x/a.png"), scratch: scratch, tools: tools)
+        guard case .run(let pngCmds, _) = png else { return XCTFail("\(png)") }
+        XCTAssertEqual(pngCmds.map(\.tool), ["/usr/bin/rsvg-convert"])
+        XCTAssertEqual(pngCmds[0].args, ["-o", "/x/a.png", "/x/a.svg"])
+
+        let jpg = Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .jpg, dest: URL(fileURLWithPath: "/x/a.jpg"), scratch: scratch, tools: tools)
+        guard case .run(let jpgCmds, _) = jpg else { return XCTFail("\(jpg)") }
+        XCTAssertEqual(jpgCmds.map(\.tool), ["/usr/bin/rsvg-convert", "/usr/bin/convert"])
+        XCTAssertEqual(jpgCmds[0].args.last, "/x/a.svg")
+        XCTAssertEqual(jpgCmds[1].args.last, "jpg:/x/a.jpg")
+    }
+
+    func testSvgNeedsRsvgConvert() {
+        let noSvg = Tools(paths: ["convert": "/usr/bin/convert"])
+        XCTAssertEqual(Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .png, dest: URL(fileURLWithPath: "/x/a.png"), scratch: scratch, tools: noSvg), .missing("rsvg-convert"))
     }
 
     func testMissingTool() {
