@@ -47,7 +47,7 @@ powershell -File scripts/build-windows.ps1
   (for example `build/bin/yuzuctl batch dir=... out=report.tsv` runs every conversion headlessly).
 - `swift scripts/validate.swift report.tsv` opens every output with the right decoder and reports failures.
 - After `scripts/make-dmg.sh`, verify the image with `(cd dist && shasum -a 256 -c Yuzu.dmg.sha256)`.
-- `scripts/regress-macos.sh` checks the checksum format, dash-prefixed and hidden archive names, SVG and WebP conversion, and the debug `tooljob` guard.
+- `scripts/regress-macos.sh` checks the checksum format, dash-prefixed and hidden archive names, SVG and WebP conversion, leftover output reservations, Markdown quotes, and spreadsheet conversion with LibreOffice hidden.
 
 ## Pull requests
 

@@ -10,8 +10,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Windows command line build (`yuzu.exe`), with a per-user installer and Send to > Convert with Yuzu.
 - Windows converts the still images its codecs support, including JPEG, PNG, BMP, GIF and TIFF, so ImageMagick is optional for those formats. Transparent pixels become white in JPEG and BMP.
 - `yuzu targets` and `yuzu pick` list formats that can run with the engines installed now, and say which extra engine the other formats need.
+- Spreadsheet CSV, TSV, XLSX, ODS and PDF conversions work without LibreOffice. LibreOffice is still used for layout when it is installed, and for old `.xls` files.
+- PowerPoint `.pptx` and OpenDocument `.odp` convert to PDF, images, PPTX and ODP without LibreOffice. PDF to PowerPoint and PDF to Excel also work without it.
+- Word `.doc` converts to DOCX without LibreOffice. Pages files fall back to the preview PDF inside the package when Pages and LibreOffice are both missing.
 
 ### Fixed
+- Markdown and HTML keep quotes, lists and links when converting to HTML, Markdown, EPUB or Word.
+- Finished conversions release their reserved output names, so converting again reuses the original name instead of adding ` 2`.
+- Wheel options that need a missing helper stay visible but cannot be dropped on.
+- Archive extract and repack refuse members that would write outside the destination folder.
 - Linux SVG conversion uses `rsvg-convert` and says so when `librsvg2-bin` is missing.
 - Linux `yuzu doctor` reports the SVG helper and the Ubuntu HEIC and AVIF plugins.
 - Linux HEIC and AVIF failures name the missing libheif plugin package.

@@ -406,7 +406,7 @@ final class DebugHooks {
         var queue: [(URL, WheelOption)] = []
         for f in files {
             if let only, !f.lastPathComponent.contains(only) { continue }
-            for o in Catalog.options(for: .convert, items: [f]).options {
+            for o in Catalog.options(for: .convert, items: [f]).options where o.enabled {
                 if case .fileAction = o.action { continue }
                 if skipIWork, ["file.pages", "file.key", "file.numbers"].contains(o.id) { continue }
                 queue.append((f, o))

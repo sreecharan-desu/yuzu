@@ -16,12 +16,14 @@ Linux and Windows command-line builds use the same naming, Markdown, subtitle, a
 2. Move **Yuzu** into Applications.
 3. Releases are ad-hoc signed, not notarized. On first launch, use **System Settings → Privacy & Security → Open Anyway**, or right-click Yuzu and choose **Open**.
 
-Optional helpers:
+Most conversions use macOS itself, including Word, Excel, PowerPoint, CSV and PDF. Optional helpers:
 
 ```sh
 brew install ffmpeg webp exiftool
 brew install --cask libreoffice
 ```
+
+LibreOffice is optional. Install it for higher-fidelity office layout and for old `.xls` and `.ppt` files. ffmpeg is needed for video and audio formats other than MOV, MP4 and M4A.
 
 Signing notes: [docs/SIGNING.md](docs/SIGNING.md).
 

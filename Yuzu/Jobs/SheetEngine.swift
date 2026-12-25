@@ -1,6 +1,6 @@
 import Foundation
 
-/// Spreadsheets and presentations. CSV and TSV convert natively; the rest uses LibreOffice or iWork.
+/// Spreadsheets and presentations. Common formats convert natively; LibreOffice is used when present for layout.
 enum SheetEngine {
     static func convert(_ src: URL, to t: Target, ctx: JobContext) throws -> URL {
         let ext = src.pathExtension.lowercased()
@@ -15,17 +15,51 @@ enum SheetEngine {
                 try csvText(rows: rows, separator: sep).write(to: dest, atomically: true, encoding: .utf8)
                 return dest
             }
-            let code = t == .tsv ? 9 : 44
-            let out = try OfficeEngine.soffice(src, to: "csv:Text - txt - csv (StarCalc):\(code),34,76,1", ext: "csv", ctx: ctx)
-            defer { Scratch.cleanupJob(containing: out) }
-            return try OutputNamer.deliver(out, for: src, ext: t.ext)
-        case .xlsx: return try OfficeEngine.sofficeDeliver(src, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx", infilter: infilter, ctx: ctx)
-        case .ods: return try OfficeEngine.sofficeDeliver(src, to: "ods", ext: "ods", infilter: infilter, ctx: ctx)
-        case .pdf: return try OfficeEngine.sofficeDeliver(src, to: "pdf:calc_pdf_Export", ext: "pdf", infilter: infilter, ctx: ctx)
+            return try officeOrNative(src, ctx: ctx, native: SheetNative.canRead(ext) || SlideNative.iWorkPreviewPDF(src) != nil, libreOffice: {
+                let code = t == .tsv ? 9 : 44
+                let out = try OfficeEngine.soffice(src, to: "csv:Text - txt - csv (StarCalc):\(code),34,76,1", ext: "csv", ctx: ctx)
+                defer { Scratch.cleanupJob(containing: out) }
+                return try OutputNamer.deliver(out, for: src, ext: t.ext)
+            }, fallback: {
+                let rows = try sheetRows(src)
+                let dest = OutputNamer.destination(for: src, ext: t.ext)
+                try SheetNative.writeCSV(rows, to: dest, separator: sep)
+                return dest
+            })
+        case .xlsx:
+            return try officeOrNative(src, ctx: ctx, native: SheetNative.canRead(ext), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx", infilter: infilter, ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "xlsx")
+                try SheetNative.writeXLSX(try sheetRows(src), to: dest)
+                return dest
+            })
+        case .ods:
+            return try officeOrNative(src, ctx: ctx, native: SheetNative.canRead(ext), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "ods", ext: "ods", infilter: infilter, ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "ods")
+                try SheetNative.writeODS(try sheetRows(src), to: dest)
+                return dest
+            })
+        case .pdf:
+            return try officeOrNative(src, ctx: ctx, native: SheetNative.canRead(ext), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "pdf:calc_pdf_Export", ext: "pdf", infilter: infilter, ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "pdf")
+                try SheetNative.writePDF(try sheetRows(src), to: dest, title: src.deletingPathExtension().lastPathComponent)
+                return dest
+            })
         case .numbers:
-            // Numbers opens CSV and Excel directly; ODS goes through Excel first.
+            // Numbers opens CSV and Excel directly; other sheets become Excel first.
             return try OfficeEngine.toIWork(src, target: .numbers, ctx: ctx, intermediate: ["csv", "xlsx", "xls", "tsv"].contains(ext) ? nil : { s in
-                try OfficeEngine.soffice(s, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx", ctx: ctx)
+                if ToolLocator.soffice != nil {
+                    return try OfficeEngine.soffice(s, to: "xlsx:Calc MS Excel 2007 XML", ext: "xlsx", ctx: ctx)
+                }
+                let dir = try Scratch.dir("numbers")
+                let tmp = dir.appendingPathComponent(s.deletingPathExtension().lastPathComponent).appendingPathExtension("xlsx")
+                try SheetNative.writeXLSX(try sheetRows(s), to: tmp)
+                return tmp
             })
         default: throw YuzuError.unsupported("\(t.title) is not available for spreadsheets.")
         }
@@ -34,17 +68,53 @@ enum SheetEngine {
     static func slides(_ src: URL, to t: Target, ctx: JobContext) throws -> URL {
         let ext = src.pathExtension.lowercased()
         switch t {
-        case .pdf: return try OfficeEngine.sofficeDeliver(src, to: "pdf:impress_pdf_Export", ext: "pdf", ctx: ctx)
-        case .pptx: return try OfficeEngine.sofficeDeliver(src, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx", ctx: ctx)
-        case .odp: return try OfficeEngine.sofficeDeliver(src, to: "odp", ext: "odp", ctx: ctx)
+        case .pdf:
+            return try officeOrNative(src, ctx: ctx, native: canReadSlides(src), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "pdf:impress_pdf_Export", ext: "pdf", ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "pdf")
+                try slidesPDF(src, to: dest, ctx: ctx)
+                return dest
+            })
+        case .pptx:
+            return try officeOrNative(src, ctx: ctx, native: canReadSlides(src), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx", ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "pptx")
+                try SlideNative.writePPTX(try slideDeck(src), to: dest)
+                return dest
+            })
+        case .odp:
+            return try officeOrNative(src, ctx: ctx, native: canReadSlides(src), libreOffice: {
+                try OfficeEngine.sofficeDeliver(src, to: "odp", ext: "odp", ctx: ctx)
+            }, fallback: {
+                let dest = OutputNamer.destination(for: src, ext: "odp")
+                try SlideNative.writeODP(try slideDeck(src), to: dest)
+                return dest
+            })
         case .pngPages, .jpgPages:
-            let pdf = try OfficeEngine.soffice(src, to: "pdf:impress_pdf_Export", ext: "pdf", ctx: ctx)
-            defer { Scratch.cleanupJob(containing: pdf) }
-            // Render next to the original so names come from the deck, not the scratch copy.
-            let named = src.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).pdf")
-            try FileManager.default.moveItem(at: pdf, to: named)
-            defer { try? FileManager.default.removeItem(at: named) }
-            let out = try PDFEngine.renderPages(named, png: t == .pngPages, ctx: ctx)
+            let pdf: URL
+            var cleanupPDF: URL?
+            if ToolLocator.soffice != nil, ["ppt", "pptx", "odp", "key"].contains(ext) {
+                do {
+                    pdf = try OfficeEngine.soffice(src, to: "pdf:impress_pdf_Export", ext: "pdf", ctx: ctx)
+                    cleanupPDF = pdf
+                } catch YuzuError.cancelled {
+                    throw YuzuError.cancelled
+                } catch {
+                    let dir = try Scratch.dir("slides-pdf")
+                    pdf = dir.appendingPathComponent(src.deletingPathExtension().lastPathComponent).appendingPathExtension("pdf")
+                    try slidesPDF(src, to: pdf, ctx: ctx)
+                    cleanupPDF = dir
+                }
+            } else {
+                let dir = try Scratch.dir("slides-pdf")
+                pdf = dir.appendingPathComponent(src.deletingPathExtension().lastPathComponent).appendingPathExtension("pdf")
+                try slidesPDF(src, to: pdf, ctx: ctx)
+                cleanupPDF = dir
+            }
+            defer { if let cleanupPDF { Scratch.cleanupJob(containing: cleanupPDF) } }
+            let out = try PDFEngine.renderPages(pdf, png: t == .pngPages, ctx: ctx)
             let isDir = (try? out.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let final = isDir ? OutputNamer.folder(for: src, suffix: "slides")
                               : OutputNamer.destination(for: src, ext: out.pathExtension)
@@ -52,10 +122,67 @@ enum SheetEngine {
             return final
         case .key:
             return try OfficeEngine.toIWork(src, target: .key, ctx: ctx, intermediate: ["pptx", "ppt"].contains(ext) ? nil : { s in
-                try OfficeEngine.soffice(s, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx", ctx: ctx)
+                if ToolLocator.soffice != nil {
+                    return try OfficeEngine.soffice(s, to: "pptx:Impress MS PowerPoint 2007 XML", ext: "pptx", ctx: ctx)
+                }
+                let dir = try Scratch.dir("key")
+                let tmp = dir.appendingPathComponent(s.deletingPathExtension().lastPathComponent).appendingPathExtension("pptx")
+                try SlideNative.writePPTX(try slideDeck(s), to: tmp)
+                return tmp
             })
         default: throw YuzuError.unsupported("\(t.title) is not available for presentations.")
         }
+    }
+
+    private static func sheetRows(_ src: URL) throws -> [[String]] {
+        if SheetNative.canRead(src.pathExtension.lowercased()) { return try SheetNative.rows(from: src) }
+        if let pdf = SlideNative.iWorkPreviewPDF(src) {
+            defer { Scratch.cleanupJob(containing: pdf) }
+            return PDFEngine.tableRows(try DocEngine.pdfText(pdf).string)
+        }
+        throw YuzuError.missingTool("soffice")
+    }
+
+    private static func canReadSlides(_ src: URL) -> Bool {
+        let ext = src.pathExtension.lowercased()
+        return SlideNative.canRead(ext) || SlideNative.iWorkPreviewPDF(src) != nil || ext == "key"
+    }
+
+    private static func slideDeck(_ src: URL) throws -> [SlideNative.Slide] {
+        if SlideNative.canRead(src.pathExtension.lowercased()) { return try SlideNative.slides(from: src) }
+        if let pdf = SlideNative.iWorkPreviewPDF(src) {
+            defer { Scratch.cleanupJob(containing: pdf) }
+            let text = try DocEngine.pdfText(pdf).string
+            let pages = text.components(separatedBy: "\u{0C}").map { page in
+                SlideNative.Slide(lines: page.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+            }.filter { !$0.lines.isEmpty }
+            if !pages.isEmpty { return pages }
+        }
+        throw YuzuError.missingTool("soffice")
+    }
+
+    private static func slidesPDF(_ src: URL, to dest: URL, ctx: JobContext) throws {
+        if src.pathExtension.lowercased() == "key", let pdf = SlideNative.iWorkPreviewPDF(src) {
+            defer { Scratch.cleanupJob(containing: pdf) }
+            try FileManager.default.copyItem(at: pdf, to: dest)
+            return
+        }
+        try SlideNative.writePDF(from: src, to: dest, ctx: ctx)
+    }
+
+    /// Uses LibreOffice when it is installed, then falls back to the built-in converter.
+    private static func officeOrNative(_ src: URL, ctx: JobContext, native: Bool,
+                                       libreOffice: () throws -> URL, fallback: () throws -> URL) throws -> URL {
+        if ToolLocator.soffice != nil {
+            do { return try libreOffice() }
+            catch YuzuError.cancelled { throw YuzuError.cancelled }
+            catch {
+                if native { return try fallback() }
+                throw error
+            }
+        }
+        if native { return try fallback() }
+        throw YuzuError.missingTool("soffice")
     }
 
     // MARK: CSV
