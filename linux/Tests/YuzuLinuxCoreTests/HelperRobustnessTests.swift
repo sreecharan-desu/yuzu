@@ -81,13 +81,13 @@ final class HelperRobustnessTests: XCTestCase {
     func testMissingHintsNameTheAptPackage() {
         #if os(Windows)
         XCTAssertEqual(PlanError.missingTool("soffice").description.contains("LibreOffice"), true)
-        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (winget install oschwartz10612.Poppler)")
-        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (Windows tar can pack and unpack zip and tar)")
+        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (winget install oschwartz10612.Poppler). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (Windows tar can pack and unpack zip and tar). Run yuzu doctor to see what is installed.")
         #else
         XCTAssertEqual(PlanError.missingTool("soffice").description.contains("libreoffice-writer"), true)
-        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (sudo apt install poppler-utils)")
-        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (sudo apt install unzip)")
-        XCTAssertEqual(PlanError.missingTool("heic").description, "needs heic (sudo apt install libheif-plugin-libde265)")
+        XCTAssertEqual(PlanError.missingTool("pdftotext").description, "needs pdftotext (sudo apt install poppler-utils). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("unzip").description, "needs unzip (sudo apt install unzip). Run yuzu doctor to see what is installed.")
+        XCTAssertEqual(PlanError.missingTool("heic").description, "needs heic (sudo apt install libheif-plugin-libde265). Run yuzu doctor to see what is installed.")
         #endif
     }
 
