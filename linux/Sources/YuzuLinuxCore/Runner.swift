@@ -107,7 +107,7 @@ public struct Runner: Sendable {
                 return dest
             case .run(let cmds, let produced):
                 if t == .pngPages || t == .jpgPages { try FileManager.default.createDirectory(at: produced, withIntermediateDirectories: true) }
-                do { for c in cmds { try run(c) } } catch { try? FileManager.default.removeItem(at: produced); throw error }
+                do { for c in cmds { try run(c) } } catch { try? FileManager.default.removeItem(at: produced); throw decorate(error, src: src, target: t) }
                 guard FileManager.default.fileExists(atPath: produced.path) else { throw PlanError.failed("no output was written") }
                 if t == .extract || Kind.of(src) == .archive && t == .extract {
                     try ArchiveSafety.verifyExtractedTree(at: produced)
@@ -203,6 +203,19 @@ public struct Runner: Sendable {
             }
         }
         return (stdout, stderr)
+    }
+
+    /// Turns a missing Ubuntu codec plugin into the apt package that provides it.
+    private func decorate(_ error: Error, src: URL, target: Target) -> Error {
+        let text = "\(error)"
+        let ext = src.pathExtension.lowercased()
+        if ["heic", "heif"].contains(ext), text.localizedCaseInsensitiveContains("unsupported codec") || text.localizedCaseInsensitiveContains("no decode delegate") {
+            return PlanError.failed("HEIC needs libheif-plugin-libde265 (sudo apt install libheif-plugin-libde265)")
+        }
+        if target == .avif, text.localizedCaseInsensitiveContains("no encode delegate") {
+            return PlanError.failed("AVIF needs libheif-plugin-aomenc (sudo apt install libheif-plugin-aomenc)")
+        }
+        return error
     }
 
     private func refuseSymlink(_ dest: URL) throws {

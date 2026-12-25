@@ -73,10 +73,12 @@ working. a gui ring can come later on top of the same core if it proves worth it
   `dist/yuzu-linux.sha256`.
 
 engines on linux come from the distro, same idea as homebrew on the mac: ffmpeg (video and audio),
-imagemagick (images), pandoc (documents), libreoffice (office files and pdf export), poppler-utils
-(pdf to text and page images), zip, unzip and tar. subtitles, markdown to html and csv/tsv are done in
-swift with no tools at all. `yuzu doctor` lists what was found. On Ubuntu, ImageMagick 6 ships
+imagemagick (images), librsvg2-bin (SVG), pandoc (documents), libreoffice (office files and pdf export),
+poppler-utils (pdf to text and page images), zip, unzip and tar. subtitles, markdown to html and csv/tsv
+are done in swift with no tools at all. `yuzu doctor` lists what was found. On Ubuntu, ImageMagick 6 ships
 `convert` and not `magick`; doctor reports ImageMagick as available when either binary is present.
+SVG conversion needs `rsvg-convert` from `librsvg2-bin`. HEIC input needs `libheif-plugin-libde265`.
+AVIF output needs `libheif-plugin-aomenc`.
 
 After `scripts/build-linux.sh`, check the packages from `dist/`:
 
@@ -100,11 +102,13 @@ A downloader who saved the release files in one directory should run `sha256sum 
 - no tools ring yet (crop, annotate, trim and so on). the planner is the place to add the
   non-interactive ones (compress, mute, normalize, rotate) next.
 - no actions ring (airdrop is mac only; copy and move are already the file manager's job).
-- iWork formats (pages, keynote, numbers) are mac only. heic input needs an imagemagick built with
-  libheif. pdf to docx goes through libreoffice and is rough. epub to pdf goes through pandoc and
-  libreoffice. pdf to pptx, xlsx, epub and md are not offered.
-- AVIF output needs an ImageMagick build that can encode AVIF. Ubuntu 24.04's ImageMagick 6 can read
-  AVIF and cannot write it; `yuzu convert photo.png --to avif` then fails instead of saving another
+- iWork formats (pages, keynote, numbers) are mac only. heic input needs ImageMagick with libheif and,
+  on Ubuntu, `libheif-plugin-libde265`. pdf to docx goes through libreoffice and is rough. epub to pdf
+  goes through pandoc and libreoffice. pdf to pptx, xlsx, epub and md are not offered.
+- SVG conversion needs `librsvg2-bin`. Without it, `yuzu convert drawing.svg --to png` fails and asks
+  for that package.
+- AVIF output needs `libheif-plugin-aomenc` on Ubuntu 24.04. ImageMagick can read AVIF without that
+  plugin. If the encoder is missing, `yuzu convert photo.png --to avif` fails instead of saving another
   codec under an `.avif` name.
 - DOC to Markdown uses LibreOffice to write HTML, then Pandoc. Pandoc cannot read `.doc` directly.
 - LibreOffice must be able to export the requested office format. If the installed packages cannot

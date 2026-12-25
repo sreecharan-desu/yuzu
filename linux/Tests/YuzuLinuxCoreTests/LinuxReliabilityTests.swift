@@ -192,4 +192,17 @@ final class LinuxReliabilityTests: XCTestCase {
         XCTAssertEqual(tools.imageMagick, "/usr/bin/convert")
         XCTAssertNil(tools.path("magick"))
     }
+
+    func testSvgConversionWritesPng() throws {
+        let tools = Tools.detect()
+        guard tools.path("rsvg-convert") != nil, tools.imageMagick != nil else { throw XCTSkip("rsvg-convert or imagemagick not installed") }
+        let src = dir.appendingPathComponent("drawing.svg")
+        try """
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#dc5028"/></svg>
+        """.write(to: src, atomically: true, encoding: .utf8)
+        let png = try Runner(tools: tools).convert(src, to: .png)
+        XCTAssertTrue(FormatCheck.matches(png, target: .png), FormatCheck.describe(png))
+        let jpg = try Runner(tools: tools).convert(src, to: .jpg)
+        XCTAssertTrue(FormatCheck.matches(jpg, target: .jpg), FormatCheck.describe(jpg))
+    }
 }

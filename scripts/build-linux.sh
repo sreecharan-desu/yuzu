@@ -45,7 +45,7 @@ Version: $version
 Architecture: $debarch
 Maintainer: Sreecharan Desu <noreply@github.com>
 Depends: libc6, libstdc++6
-Recommends: ffmpeg, imagemagick, pandoc, poppler-utils, zip, unzip, zenity | kdialog, libnotify-bin
+Recommends: ffmpeg, imagemagick, librsvg2-bin, libheif-plugin-libde265, libheif-plugin-aomenc, pandoc, poppler-utils, zip, unzip, zenity | kdialog, libnotify-bin
 Suggests: libreoffice-core
 Section: utils
 Priority: optional

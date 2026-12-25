@@ -43,13 +43,30 @@ public enum Planner {
         switch kind {
         case .image:
             guard let im = tools.imageMagick else { return .missing("magick") }
+            let ext = src.pathExtension.lowercased()
+            var cmds: [Command] = []
+            var input = s
+            // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
+            // librsvg2-bin fails with an install hint instead of a delegate error.
+            if ext == "svg" {
+                guard let rsvg = tools.path("rsvg-convert") else { return .missing("rsvg-convert") }
+                if t == .png {
+                    return .run([Command(rsvg, ["-o", d, s])], produced: dest)
+                }
+                let raster = scratch.appendingPathComponent("svg.png")
+                cmds.append(Command(rsvg, ["-o", raster.path, s]))
+                input = raster.path
+            } else if ext == "gif", t != .gif {
+                input = s + "[0]"
+            }
             // flatten onto white for formats without alpha, first frame only for stills from a gif
-            var args = [s + (src.pathExtension.lowercased() == "gif" && t != .gif ? "[0]" : "")]
+            var args = [input]
             if t == .jpg || t == .bmp { args += ["-background", "white", "-alpha", "remove", "-alpha", "off"] }
             if t == .jpg || t == .webp || t == .avif { args += ["-quality", "88"] }
             // IM6 infers the encoder from the suffix and silently writes another codec when it has none.
             // An explicit coder prefix makes a missing encoder fail or write an empty file we reject later.
-            return .run([Command(im, args + ["\(t.rawValue):\(d)"])], produced: dest)
+            cmds.append(Command(im, args + ["\(t.rawValue):\(d)"]))
+            return .run(cmds, produced: dest)
 
         case .video, .audio:
             guard let ff = tools.path("ffmpeg") else { return .missing("ffmpeg") }

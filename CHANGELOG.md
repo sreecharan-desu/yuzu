@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Fixed
+- Linux SVG conversion uses `rsvg-convert` and says so when `librsvg2-bin` is missing.
+- Linux `yuzu doctor` reports the SVG helper and the Ubuntu HEIC and AVIF plugins.
+- Linux HEIC and AVIF failures name the missing libheif plugin package.
+- Linux `yuzu pick` does not print a desktop-notification error when no notification service is running.
 - Disk image checksum files include the filename so `shasum -a 256 -c` can verify them.
 - Archive pack and repack accept names that start with `-`, and repack keeps hidden files other than metadata junk.
 - SVG conversion rasterizes the drawing instead of failing in ImageIO.

@@ -69,7 +69,7 @@ open dist/Yuzu.app
 Linux needs a Swift 6 toolchain.
 
 ```sh
-sudo apt install ffmpeg imagemagick pandoc libreoffice poppler-utils zip unzip g++
+sudo apt install ffmpeg imagemagick librsvg2-bin libheif-plugin-libde265 libheif-plugin-aomenc pandoc libreoffice poppler-utils zip unzip g++
 swift test
 scripts/build-linux.sh
 (cd dist && sha256sum -c yuzu-linux.sha256)
