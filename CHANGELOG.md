@@ -6,6 +6,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- Windows command line build (`yuzu.exe`), with a per-user installer and Send to > Convert with Yuzu.
+
 ### Fixed
 - Linux SVG conversion uses `rsvg-convert` and says so when `librsvg2-bin` is missing.
 - Linux `yuzu doctor` reports the SVG helper and the Ubuntu HEIC and AVIF plugins.

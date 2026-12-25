@@ -1,14 +1,19 @@
 import Foundation
 import YuzuLinuxCore
 
-let version = "\(YuzuVersion.marketing)-linux"
+#if os(Windows)
+let platform = "windows"
+#else
+let platform = "linux"
+#endif
+let version = "\(YuzuVersion.marketing)-\(platform)"
 let usage = """
 yuzu \(version), convert files and save the result next to the original.
 
 usage:
   yuzu convert <file>... --to <format>   convert one or more files
   yuzu targets <file>...                 list formats these files can become
-  yuzu pick <file>...                    choose a format in a dialog (zenity or kdialog)
+  yuzu pick <file>...                    choose a format and convert
   yuzu doctor                            show which engines are installed
   yuzu --version
 
@@ -50,7 +55,7 @@ func convertAll(_ files: [URL], to t: Target, runner: Runner) -> (ok: [URL], fai
             do {
                 let out = try runner.convert(f, to: t)
                 board.succeed(i, out)
-                print("saved \(out.path)")
+                print("saved \(displayPath(out.path))")
             } catch {
                 board.fail(i, "\(f.lastPathComponent): \(error)")
             }
@@ -85,11 +90,8 @@ final class ConvertBoard: @unchecked Sendable {
 }
 
 func which(_ name: String) -> String? {
-    for d in (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin").split(separator: ":") {
-        let p = "\(d)/\(name)"
-        if FileManager.default.isExecutableFile(atPath: p) { return p }
-    }
-    return nil
+    let dirs = Tools.searchDirectories(env: ProcessInfo.processInfo.environment)
+    return Tools.find(name, in: dirs)
 }
 
 func capture(_ tool: String, _ args: [String]) -> (Int32, String) {
@@ -102,8 +104,48 @@ func capture(_ tool: String, _ args: [String]) -> (Int32, String) {
     return (p.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
+func displayPath(_ path: String) -> String {
+    #if os(Windows)
+    return path.replacingOccurrences(of: "/", with: "\\")
+    #else
+    return path
+    #endif
+}
+
 func notify(_ title: String, _ body: String) {
     if let n = which("notify-send") { _ = capture(n, ["-a", "Yuzu", title, body]) }
+}
+
+func doctorNames() -> [String] {
+    #if os(Windows)
+    return ["ffmpeg", "magick", "pandoc", "soffice", "pdftoppm", "pdftotext", "tar", "zip", "unzip"]
+    #else
+    return ["ffmpeg", "magick", "convert", "rsvg-convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"]
+    #endif
+}
+
+func chooseFormat(title: String, list: [Target]) -> String? {
+    #if os(Windows)
+    print("convert \(title) to:")
+    for (i, t) in list.enumerated() { print("  \(i + 1)) \(t.cliName)") }
+    print("number, or empty to cancel: ", terminator: "")
+    guard let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty else { return nil }
+    if let n = Int(line), n >= 1, n <= list.count { return list[n - 1].cliName }
+    return line
+    #else
+    if let z = which("zenity") {
+        let (st, out) = capture(z, ["--list", "--title=Yuzu", "--text=convert \(title) to", "--column=format",
+                                    "--height=420", "--width=280"] + list.map(\.cliName))
+        if st == 0, !out.isEmpty { return out }
+        return nil
+    }
+    if let k = which("kdialog") {
+        let (st, out) = capture(k, ["--title", "Yuzu", "--radiolist", "convert \(title) to"] + list.flatMap { [$0.cliName, $0.cliName, "off"] })
+        if st == 0, !out.isEmpty { return out }
+        return nil
+    }
+    fail("pick needs zenity or kdialog; use yuzu convert instead")
+    #endif
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
@@ -118,15 +160,17 @@ case "-h", "--help", "help":
 
 case "doctor":
     let tools = Tools.detect()
-    for name in ["ffmpeg", "magick", "convert", "rsvg-convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"] {
+    for name in doctorNames() {
         let found = name == "magick" ? tools.imageMagick : tools.path(name)
-        if let p = found { print("ok       \(name)  \(p)") }
+        if let p = found { print("ok       \(name)  \(displayPath(p))") }
         else { print("missing  \(name)" + (Tools.installHint[name].map { "  (\($0))" } ?? "")) }
     }
+    #if !os(Windows)
     if let p = Tools.heicDecoder() { print("ok       heic  \(p)") }
     else { print("missing  heic  (\(Tools.installHint["heic"]!))") }
     if let p = Tools.avifEncoder() { print("ok       avif  \(p)") }
     else { print("missing  avif  (\(Tools.installHint["avif"]!))") }
+    #endif
 
 case "targets":
     let files = urls(args.dropFirst())
@@ -151,17 +195,7 @@ case "pick":
     let list = Catalog.targets(for: files)
     guard !list.isEmpty else { notify("Yuzu", "no shared formats for these files"); fail("no shared formats") }
     let title = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
-    var choice: String?
-    if let z = which("zenity") {
-        let (st, out) = capture(z, ["--list", "--title=Yuzu", "--text=convert \(title) to", "--column=format",
-                                    "--height=420", "--width=280"] + list.map(\.cliName))
-        if st == 0, !out.isEmpty { choice = out }
-    } else if let k = which("kdialog") {
-        let (st, out) = capture(k, ["--title", "Yuzu", "--radiolist", "convert \(title) to"] + list.flatMap { [$0.cliName, $0.cliName, "off"] })
-        if st == 0, !out.isEmpty { choice = out }
-    } else {
-        fail("pick needs zenity or kdialog; use yuzu convert instead")
-    }
+    let choice = chooseFormat(title: title, list: list)
     guard let c = choice, let t = Target(cliName: c) else { exit(0) }
     let r = convertAll(files, to: t, runner: Runner())
     if r.failed.isEmpty { notify("Saved", r.ok.count == 1 ? r.ok[0].lastPathComponent : "\(r.ok.count) files") }

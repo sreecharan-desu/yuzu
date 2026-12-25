@@ -56,6 +56,23 @@ final class LinuxReliabilityTests: XCTestCase {
     }
 
     func testNoisyHelperDoesNotDeadlock() throws {
+        let dest = dir.appendingPathComponent("out.bin")
+        let runner = Runner(tools: Tools(paths: [:]))
+        let finished = expectation(description: "helper finished")
+        let tool: String
+        let args: [String]
+        #if os(Windows)
+        guard let python = pythonExecutable() else { throw XCTSkip("python not installed") }
+        let script = dir.appendingPathComponent("noisy.py")
+        try """
+        import sys
+        sys.stderr.write("E"*200000)
+        sys.stdout.write("O"*200000)
+        open(sys.argv[1], "w", encoding="utf-8").write("ok")
+        """.write(to: script, atomically: true, encoding: .utf8)
+        tool = python
+        args = [script.path, dest.path]
+        #else
         let script = dir.appendingPathComponent("noisy.sh")
         try """
         #!/bin/sh
@@ -65,12 +82,12 @@ final class LinuxReliabilityTests: XCTestCase {
         printf 'ok' > "$dest"
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let dest = dir.appendingPathComponent("out.bin")
-        let runner = Runner(tools: Tools(paths: [:]))
-        let finished = expectation(description: "helper finished")
+        tool = script.path
+        args = [dest.path]
+        #endif
         DispatchQueue.global().async {
             do {
-                try runner.run(Command(script.path, [dest.path]))
+                try runner.run(Command(tool, args))
                 finished.fulfill()
             } catch {
                 XCTFail("\(error)")
@@ -129,22 +146,25 @@ final class LinuxReliabilityTests: XCTestCase {
     func testArchiveMemberDotDotIsRejected() {
         XCTAssertNotNil(ArchiveSafety.unsafeReason(member: "../outside.txt"))
         XCTAssertNotNil(ArchiveSafety.unsafeReason(member: "/tmp/abs.txt"))
+        XCTAssertNotNil(ArchiveSafety.unsafeReason(member: #"C:\Windows\abs.txt"#))
+        XCTAssertNotNil(ArchiveSafety.unsafeReason(member: #"..\outside.txt"#))
         XCTAssertNil(ArchiveSafety.unsafeReason(member: "ok.txt"))
         XCTAssertNil(ArchiveSafety.unsafeReason(member: "folder/ok.txt"))
     }
 
     func testExtractRejectsZipSlip() throws {
         let tools = Tools.detect()
-        guard tools.path("zip") != nil, tools.path("unzip") != nil else { throw XCTSkip("zip/unzip not installed") }
+        guard tools.zipReader != nil, tools.zipWriter != nil else { throw XCTSkip("no zip tool installed") }
+        guard let python = pythonExecutable() else { throw XCTSkip("python not installed") }
         let zip = dir.appendingPathComponent("slip.zip")
         let maker = """
         import zipfile
-        with zipfile.ZipFile('\(zip.path)', 'w') as z:
+        with zipfile.ZipFile(r'''\(zip.path)''', 'w') as z:
             z.writestr('../outside.txt', 'pwned')
             z.writestr('ok.txt', 'ok')
         """
         let py = Process()
-        py.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        py.executableURL = URL(fileURLWithPath: python)
         py.arguments = ["-c", maker]
         try py.run(); py.waitUntilExit()
         XCTAssertThrowsError(try Runner(tools: tools).convert(zip, to: .extract))
@@ -153,7 +173,7 @@ final class LinuxReliabilityTests: XCTestCase {
 
     func testPackAndExtractAcceptDashNames() throws {
         let tools = Tools.detect()
-        guard tools.path("zip") != nil, tools.path("unzip") != nil else { throw XCTSkip("zip/unzip not installed") }
+        guard tools.zipReader != nil, tools.zipWriter != nil else { throw XCTSkip("no zip tool installed") }
         let folder = dir.appendingPathComponent("-folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try "hi".write(to: folder.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
@@ -188,9 +208,18 @@ final class LinuxReliabilityTests: XCTestCase {
     }
 
     func testDoctorTreatsConvertAsImageMagick() {
+        #if os(Windows)
+        let systemConvert = #"C:\Windows\System32\convert.exe"#
+        XCTAssertNil(Tools(paths: ["convert": systemConvert]).imageMagick)
+        let detected = Tools.detect()
+        if let convert = detected.path("convert") {
+            XCTAssertFalse(convert.lowercased().contains(#"\windows\system32\convert.exe"#), convert)
+        }
+        #else
         let tools = Tools(paths: ["convert": "/usr/bin/convert"])
         XCTAssertEqual(tools.imageMagick, "/usr/bin/convert")
         XCTAssertNil(tools.path("magick"))
+        #endif
     }
 
     func testSvgConversionWritesPng() throws {
@@ -205,4 +234,9 @@ final class LinuxReliabilityTests: XCTestCase {
         let jpg = try Runner(tools: tools).convert(src, to: .jpg)
         XCTAssertTrue(FormatCheck.matches(jpg, target: .jpg), FormatCheck.describe(jpg))
     }
+}
+
+func pythonExecutable() -> String? {
+    let dirs = Tools.searchDirectories(env: ProcessInfo.processInfo.environment)
+    return Tools.find("python3", in: dirs) ?? Tools.find("python", in: dirs)
 }

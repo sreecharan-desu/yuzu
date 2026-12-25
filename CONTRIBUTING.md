@@ -5,7 +5,7 @@ Thanks for helping make Yuzu better.
 ## Reporting bugs and ideas
 
 Open an issue with the bug or feature template. For bugs, include your OS version, the Yuzu version
-(Settings → About on the Mac, or `yuzu --version` on Linux), the file type you were working with, and
+(Settings → About on the Mac, or `yuzu --version` on Linux and Windows), the file type you were working with, and
 what you expected to happen.
 
 ## Development setup
@@ -29,9 +29,18 @@ scripts/build-linux.sh
 (cd dist && sha256sum -c yuzu-linux.sha256)
 ```
 
+### Windows
+
+Install the [Swift toolchain](https://www.swift.org/install/windows/) and the Visual Studio C++ build tools, then:
+
+```powershell
+swift test
+powershell -File scripts/build-windows.ps1
+```
+
 ## Testing
 
-- `swift test` runs the Linux core tests. Those tests also compile the shared `Markdown.swift` and `OutputNamer.swift` files.
+- `swift test` runs the command-line core tests. Those tests also compile the shared `Markdown.swift` and `OutputNamer.swift` files.
 - `scripts/make-fixtures.sh` generates one small sample file per supported format into `TestFiles/formats`.
   LibreOffice is optional: without it the script still writes images, media, text documents, a PDF, CSV/TSV and archives, and skips slides plus xlsx/ods.
 - Launch the Mac app with `-YuzuDebugHooks YES` to enable the local test hooks used by `scripts/yuzuctl.swift`

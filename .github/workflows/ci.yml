@@ -96,9 +96,52 @@ jobs:
             dist/yuzu_*.deb
             dist/yuzu-linux.sha256
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift
+        run: winget install --id Swift.Toolchain -e --accept-package-agreements --accept-source-agreements --disable-interactivity
+
+      - name: Build, test and package
+        shell: pwsh
+        run: |
+          $swift = Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift" -Recurse -Filter swift.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\usr\\bin\\swift.exe$' } |
+            Select-Object -First 1
+          if (-not $swift) { throw "swift.exe not found after install" }
+          $env:PATH = "$(Split-Path $swift.FullName -Parent);$env:PATH"
+          swift --version
+          powershell -File scripts/build-windows.ps1
+
+      - name: Smoke test the packaged binary
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist\yuzu-*-windows-*.zip | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "yuzu-smoke"
+          Expand-Archive $zip.FullName $dir
+          $exe = Get-ChildItem $dir -Recurse -Filter yuzu.exe | Select-Object -First 1
+          & $exe.FullName --version
+          $srt = Join-Path $dir "a.srt"
+          Set-Content -Path $srt -Value "1`n00:00:01,000 --> 00:00:02,000`nhi`n" -Encoding utf8
+          & $exe.FullName convert $srt --to vtt
+          if ($LASTEXITCODE -ne 0) { throw "convert failed" }
+          $vtt = Join-Path $dir "a.vtt"
+          if (-not (Select-String -Path $vtt -Pattern "WEBVTT" -Quiet)) { throw "vtt output missing WEBVTT" }
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuzu-windows-${{ github.sha }}
+          path: |
+            dist/yuzu-*-windows-*.zip
+            dist/yuzu-windows.sha256
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, linux]
+    needs: [build, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,6 +156,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Yuzu-linux-${{ github.sha }}
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yuzu-windows-${{ github.sha }}
           path: dist
 
       - name: Release notes from the changelog
@@ -130,7 +178,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(dist/Yuzu.dmg dist/Yuzu.dmg.sha256 dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256)
+          assets=(dist/Yuzu.dmg dist/Yuzu.dmg.sha256 dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256 dist/yuzu-*-windows-*.zip dist/yuzu-windows.sha256)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             # release.yml may have created the tag release with Yuzu.app.zip already
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber

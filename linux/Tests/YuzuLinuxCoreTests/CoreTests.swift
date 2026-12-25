@@ -69,16 +69,16 @@ final class SubtitleTests: XCTestCase {
 }
 
 final class PlannerTests: XCTestCase {
-    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "convert": "/usr/bin/convert", "rsvg-convert": "/usr/bin/rsvg-convert", "pandoc": "/usr/bin/pandoc",
+    let tools = Tools(paths: ["ffmpeg": "/usr/bin/ffmpeg", "magick": "/usr/bin/magick", "convert": "/usr/bin/convert", "rsvg-convert": "/usr/bin/rsvg-convert", "pandoc": "/usr/bin/pandoc",
                               "tar": "/usr/bin/tar", "zip": "/usr/bin/zip", "unzip": "/usr/bin/unzip"])
     let scratch = URL(fileURLWithPath: "/tmp/scratch")
 
     func testImageUsesImageMagickAndFlattensJpeg() {
         let s = Planner.plan(URL(fileURLWithPath: "/x/a.png"), to: .jpg, dest: URL(fileURLWithPath: "/x/a.jpg"), scratch: scratch, tools: tools)
         guard case .run(let cmds, _) = s else { return XCTFail("\(s)") }
-        XCTAssertEqual(cmds[0].tool, "/usr/bin/convert")
+        XCTAssertEqual(cmds[0].tool, "/usr/bin/magick")
         XCTAssertTrue(cmds[0].args.contains("remove"))
-        XCTAssertEqual(cmds[0].args.last, "jpg:/x/a.jpg")
+        XCTAssertEqual(cmds[0].args.last, "jpg:" + Platform.imageMagickPath("/x/a.jpg"))
     }
 
     func testSvgUsesRsvgConvert() {
@@ -89,9 +89,9 @@ final class PlannerTests: XCTestCase {
 
         let jpg = Planner.plan(URL(fileURLWithPath: "/x/a.svg"), to: .jpg, dest: URL(fileURLWithPath: "/x/a.jpg"), scratch: scratch, tools: tools)
         guard case .run(let jpgCmds, _) = jpg else { return XCTFail("\(jpg)") }
-        XCTAssertEqual(jpgCmds.map(\.tool), ["/usr/bin/rsvg-convert", "/usr/bin/convert"])
+        XCTAssertEqual(jpgCmds.map(\.tool), ["/usr/bin/rsvg-convert", "/usr/bin/magick"])
         XCTAssertEqual(jpgCmds[0].args.last, "/x/a.svg")
-        XCTAssertEqual(jpgCmds[1].args.last, "jpg:/x/a.jpg")
+        XCTAssertEqual(jpgCmds[1].args.last, "jpg:" + Platform.imageMagickPath("/x/a.jpg"))
     }
 
     func testSvgNeedsRsvgConvert() {
@@ -164,7 +164,7 @@ final class RunnerTests: XCTestCase {
 
     func testFolderToZip() throws {
         let tools = Tools.detect()
-        guard tools.path("zip") != nil else { throw XCTSkip("zip not installed") }
+        guard tools.zipWriter != nil else { throw XCTSkip("zip not installed") }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-zip-\(UUID().uuidString)")
         let folder = dir.appendingPathComponent("stuff", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
