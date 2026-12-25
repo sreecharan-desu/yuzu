@@ -143,7 +143,9 @@ jobs:
           if ($head[0] -ne 0xFF -or $head[1] -ne 0xD8 -or $head[2] -ne 0xFF) { throw "jpg output is not a jpeg" }
           $doctor = & $exe.FullName doctor | Out-String
           Write-Host $doctor
-          if ($LASTEXITCODE -ne 0) { throw "yuzu doctor failed" }
+          # Doctor exits 1 when an optional engine is missing. That is a report, not a smoke failure.
+          if ($LASTEXITCODE -gt 1) { throw "yuzu doctor failed" }
+          if ($doctor -notmatch "ready with no extra engines") { throw "yuzu doctor did not print its report" }
           if ($doctor -match "missing\s+soffice") {
             $deck = Join-Path $dir "deck.pptx"
             Set-Content -Path $deck -Value "not a deck" -Encoding ascii
@@ -155,6 +157,8 @@ jobs:
             if ($officeCode -eq 0) { throw "pptx to pdf succeeded without LibreOffice" }
             if ($officeText -notmatch "soffice") { throw "missing LibreOffice error did not name soffice" }
           }
+          # The expected missing-engine conversion exits 1. GitHub fails the step if that code is left behind.
+          exit 0
 
       - name: Upload build
         uses: actions/upload-artifact@v4
