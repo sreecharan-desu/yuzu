@@ -43,6 +43,14 @@ yuzu doctor
 yuzu convert photo.png --to webp
 ```
 
+A `.deb` install recommends ffmpeg, ImageMagick, pandoc, and the other common engines. LibreOffice is optional. Install it only for office files and PDF export:
+
+```sh
+sudo apt install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw
+```
+
+`yuzu doctor` prints the install command for anything missing, and `yuzu targets` lists only the formats those engines can make.
+
 Linux notes: [docs/linux.md](docs/linux.md).
 
 ### Windows
@@ -87,7 +95,7 @@ open dist/Yuzu.app
 Linux needs a Swift 6 toolchain.
 
 ```sh
-sudo apt install ffmpeg imagemagick librsvg2-bin libheif-plugin-libde265 libheif-plugin-aomenc pandoc libreoffice poppler-utils zip unzip g++
+sudo apt install ffmpeg imagemagick librsvg2-bin libheif-plugin-libde265 libheif-plugin-aomenc pandoc libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw poppler-utils zip unzip g++
 swift test
 scripts/build-linux.sh
 (cd dist && sha256sum -c yuzu-linux.sha256)

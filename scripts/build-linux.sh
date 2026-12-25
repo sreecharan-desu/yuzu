@@ -46,7 +46,7 @@ Architecture: $debarch
 Maintainer: Sreecharan Desu <noreply@github.com>
 Depends: libc6, libstdc++6
 Recommends: ffmpeg, imagemagick, librsvg2-bin, libheif-plugin-libde265, libheif-plugin-aomenc, pandoc, poppler-utils, zip, unzip, zenity | kdialog, libnotify-bin
-Suggests: libreoffice-core
+Suggests: libreoffice-writer, libreoffice-calc, libreoffice-impress, libreoffice-draw
 Section: utils
 Priority: optional
 Homepage: https://github.com/sreecharan-desu/yuzu

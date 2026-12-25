@@ -12,13 +12,15 @@ yuzu \(version), convert files and save the result next to the original.
 
 usage:
   yuzu convert <file>... --to <format>   convert one or more files
-  yuzu targets <file>...                 list formats these files can become
+  yuzu targets <file>...                 list formats the installed engines can make
+  yuzu targets --all <file>...           list every format yuzu knows for these files
   yuzu pick <file>...                    choose a format and convert
-  yuzu doctor                            show which engines are installed
+  yuzu doctor                            show engines, and exit 1 if a conversion engine is missing
   yuzu --version
 
 nothing is uploaded. subtitles, markdown, csv and zip work with no extra engines.
 other formats use engines already on the machine (ffmpeg, imagemagick, pandoc, libreoffice, poppler).
+libreoffice is optional. office files and pdf export need writer, calc, and impress.
 """
 
 func fail(_ msg: String, _ code: Int32 = 1) -> Never {
@@ -140,23 +142,6 @@ func notify(_ title: String, _ body: String) {
     if let n = which("notify-send") { _ = capture(n, ["-a", "Yuzu", title, body]) }
 }
 
-func doctorPath(_ name: String, tools: Tools) -> String? {
-    if name == "magick" { return tools.imageMagick }
-    #if os(Windows)
-    if name == "zip" { return tools.path("zip") ?? tools.path("tar") }
-    if name == "unzip" { return tools.path("unzip") ?? tools.path("tar") }
-    #endif
-    return tools.path(name)
-}
-
-func doctorNames() -> [String] {
-    #if os(Windows)
-    return ["ffmpeg", "magick", "pandoc", "soffice", "pdftoppm", "pdftotext", "tar", "zip", "unzip"]
-    #else
-    return ["ffmpeg", "magick", "convert", "rsvg-convert", "pandoc", "soffice", "pdftoppm", "pdftotext", "zip", "unzip", "tar"]
-    #endif
-}
-
 func chooseFormat(title: String, list: [Target]) -> String? {
     #if os(Windows)
     print("convert \(title) to:")
@@ -181,6 +166,18 @@ func chooseFormat(title: String, list: [Target]) -> String? {
     #endif
 }
 
+/// Pick is a desktop action, and a file-manager launch hides stderr. Show failures in a dialog as well as a notification.
+func alert(_ title: String, _ body: String) {
+    notify(title, body)
+    let text = title + "\n" + body
+    #if os(Windows)
+    return
+    #else
+    if let z = which("zenity") { _ = capture(z, ["--error", "--title=Yuzu", "--no-wrap", "--text", text]) }
+    else if let k = which("kdialog") { _ = capture(k, ["--error", text]) }
+    #endif
+}
+
 var args = Array(CommandLine.arguments.dropFirst())
 guard let cmd = args.first else { print(usage); exit(0) }
 
@@ -192,52 +189,25 @@ case "-h", "--help", "help":
     print(usage)
 
 case "doctor":
-    let tools = Tools.detect()
-    for name in doctorNames() {
-        let found = doctorPath(name, tools: tools)
-        if let p = found { print("ok       \(name)  \(displayPath(p))") }
-        else { print("missing  \(name)" + (Tools.installHint[name].map { "  (\($0))" } ?? "")) }
-    }
-    #if !os(Windows)
-    if let p = Tools.heicDecoder() { print("ok       heic  \(p)") }
-    else { print("missing  heic  (\(Tools.installHint["heic"]!))") }
-    if let p = Tools.avifEncoder() { print("ok       avif  \(p)") }
-    else { print("missing  avif  (\(Tools.installHint["avif"]!))") }
-    #endif
-    print("")
-    print("ready with no extra engines: subtitles, markdown to html or text, csv and tsv")
+    let items = Doctor.items()
+    print(Doctor.render(items))
     #if os(Windows)
+    print("ready with no extra engines: subtitles, markdown to html or text, csv and tsv")
     print("windows can also convert the still images its codecs support, and pack or unpack zip and tar")
-    if tools.imageMagick == nil {
-        print("imagemagick is optional. install it for webp, avif, pdf, and image codecs Windows does not include")
-    }
     #endif
-    if tools.path("ffmpeg") == nil {
-        print("ffmpeg is optional. install it for audio and video")
-    }
-    if tools.path("pandoc") == nil {
-        print("pandoc is optional. install it for markdown, html, epub and other document conversions")
-    }
-    if tools.path("pdftotext") == nil || tools.path("pdftoppm") == nil {
-        print("poppler is optional. install it to turn pdf pages into images or text")
-    }
-    if tools.office == nil {
-        print("libreoffice is optional. install it for slides, spreadsheets, and pdf export from office files")
-    }
+    exit(Doctor.complete(items) ? 0 : 1)
 
 case "targets":
-    let files = urls(args.dropFirst())
+    var rest = Array(args.dropFirst())
+    let showAll = rest.first == "--all"
+    if showAll { rest.removeFirst() }
+    let files = urls(rest[...])
     guard !files.isEmpty else { fail("targets needs at least one file") }
-    let tools = Tools.detect()
-    let ready = sharedReady(files, tools: tools)
-    let blocked = sharedBlocked(files, tools: tools)
-    if ready.isEmpty && blocked.isEmpty { fail("no shared formats for these files") }
-    if !ready.isEmpty { print(ready.map(\.cliName).joined(separator: "\n")) }
-    if !blocked.isEmpty {
-        let note = blocked.map { "\($0.0.cliName) needs \($0.1)" }.joined(separator: ", ")
-        FileHandle.standardError.write(Data(("not ready: " + note + ". Run yuzu doctor.\n").utf8))
-    }
-    if ready.isEmpty { exit(1) }
+    let known = Catalog.targets(for: files)
+    if known.isEmpty { fail("no shared formats for these files") }
+    let list = showAll ? known : Catalog.readyTargets(for: files, tools: Tools.detect())
+    if list.isEmpty { fail("no installed engine can convert these files; run yuzu doctor") }
+    print(list.map(\.cliName).joined(separator: "\n"))
 
 case "convert":
     guard let i = args.firstIndex(where: { $0 == "--to" || $0 == "-t" }), i + 1 < args.count else { fail("convert needs --to <format>") }
@@ -252,23 +222,20 @@ case "convert":
 case "pick":
     let files = urls(args.dropFirst())
     guard !files.isEmpty else { fail("pick needs at least one file") }
-    let tools = Tools.detect()
-    let list = sharedReady(files, tools: tools)
-    let blocked = sharedBlocked(files, tools: tools)
+    let known = Catalog.targets(for: files)
+    guard !known.isEmpty else { alert("Yuzu", "no shared formats for these files"); fail("no shared formats") }
+    let list = Catalog.readyTargets(for: files, tools: Tools.detect())
     guard !list.isEmpty else {
-        let why = blocked.isEmpty ? "no shared formats" : "no format is ready. " + blocked.map { "\($0.0.cliName) needs \($0.1)" }.joined(separator: ", ")
-        notify("Yuzu", why)
-        fail(why)
-    }
-    if !blocked.isEmpty {
-        FileHandle.standardError.write(Data(("not ready: " + blocked.map { "\($0.0.cliName) needs \($0.1)" }.joined(separator: ", ") + "\n").utf8))
+        alert("Yuzu", "no installed engine can convert these files. run yuzu doctor")
+        fail("no installed engine can convert these files; run yuzu doctor")
     }
     let title = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
     let choice = chooseFormat(title: title, list: list)
     guard let c = choice, let t = Target(cliName: c) else { exit(0) }
     let r = convertAll(files, to: t, runner: Runner())
+    for f in r.failed { FileHandle.standardError.write(Data(("failed " + f + "\n").utf8)) }
     if r.failed.isEmpty { notify("Saved", r.ok.count == 1 ? r.ok[0].lastPathComponent : "\(r.ok.count) files") }
-    else { notify("Yuzu could not convert", r.failed.joined(separator: "\n")) }
+    else { alert("Yuzu could not convert", r.failed.joined(separator: "\n")) }
     exit(r.failed.isEmpty ? 0 : 1)
 
 default:

@@ -44,8 +44,10 @@ public enum Planner {
         let s = src.path, d = dest.path
         switch kind {
         case .image:
+            let ext = src.pathExtension.lowercased()
             if let im = tools.imageMagick {
-                let ext = src.pathExtension.lowercased()
+                if ["heic", "heif"].contains(ext), !tools.capabilities.heic { return .missing("heic") }
+                if t == .avif, !tools.capabilities.avif { return .missing("avif") }
                 var cmds: [Command] = []
                 var input = s
                 // Ubuntu ImageMagick shells out to rsvg-convert for SVG. Call it directly so a missing
@@ -117,7 +119,7 @@ public enum Planner {
                 let fmt = t == .pngPages ? "-png" : "-jpeg"
                 return .run([Command(p, [fmt, "-r", "150", s, dest.appendingPathComponent("page").path])], produced: dest)
             case .docx:
-                guard let o = tools.office else { return .missing("soffice") }
+                guard let o = tools.office(needing: "writer") else { return .missing(tools.missingOffice("writer")) }
                 return .office(officeCommand(o, s, filter: "docx:MS Word 2007 XML", infilter: "writer_pdf_import", scratch: scratch),
                                produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + ".docx"))
             default: return .unsupported("\(t.cliName) from pdf is not available on linux yet")
@@ -129,7 +131,7 @@ public enum Planner {
             if t == .txt, ["md", "markdown", "txt", "text"].contains(ext) { return .native(.txt) }
             if t == .md, ext == "doc" {
                 // LibreOffice cannot export Markdown, and Pandoc cannot read .doc. Writer HTML, then Pandoc GFM.
-                guard let o = tools.office else { return .missing("soffice") }
+                guard let o = tools.office(needing: "writer") else { return .missing(tools.missingOffice("writer")) }
                 guard let p = tools.path("pandoc") else { return .missing("pandoc") }
                 let html = scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + ".html")
                 return .run([
@@ -140,7 +142,7 @@ public enum Planner {
             if t == .pdf, ext == "epub" {
                 // LibreOffice on Ubuntu cannot load epub. Pandoc rewrites it to HTML, then Writer exports PDF.
                 guard let p = tools.path("pandoc") else { return .missing("pandoc") }
-                guard let o = tools.office else { return .missing("soffice") }
+                guard let o = tools.office(needing: "writer") else { return .missing(tools.missingOffice("writer")) }
                 let html = scratch.appendingPathComponent("epub.html")
                 let produced = scratch.appendingPathComponent("epub.pdf")
                 return .staged([Command(p, [s, "-f", "epub", "-t", "html", "-s", "-o", html.path])],
@@ -148,7 +150,7 @@ public enum Planner {
                                produced: produced)
             }
             if t == .pdf || ext == "doc" || (t == .odt && ext == "docx") {
-                guard let o = tools.office else { return .missing("soffice") }
+                guard let o = tools.office(needing: "writer") else { return .missing(tools.missingOffice("writer")) }
                 return .office(officeCommand(o, s, filter: t.ext, scratch: scratch),
                                produced: scratch.appendingPathComponent(src.deletingPathExtension().lastPathComponent + "." + t.ext))
             }
@@ -177,7 +179,8 @@ public enum Planner {
         case .slides, .spreadsheet:
             let ext = src.pathExtension.lowercased()
             if kind == .spreadsheet, ["csv", "tsv"].contains(ext), [.csv, .tsv].contains(t) { return .native(t) }
-            guard let o = tools.office else { return .missing("soffice") }
+            let module = kind == .slides ? "impress" : "calc"
+            guard let o = tools.office(needing: module) else { return .missing(tools.missingOffice(module)) }
             var filter = t.ext
             if t == .csv { filter = "csv:Text - txt - csv (StarCalc):44,34,76" }
             if t == .tsv { filter = "csv:Text - txt - csv (StarCalc):9,34,76" }

@@ -86,6 +86,8 @@ jobs:
           printf '1\n00:00:01,000 --> 00:00:02,000\nhi\n' > "$dir/a.srt"
           "$dir"/yuzu-*/bin/yuzu convert "$dir/a.srt" --to vtt
           grep -q WEBVTT "$dir/a.vtt"
+          "$dir"/yuzu-*/bin/yuzu targets "$dir/a.srt" | grep -qx vtt
+          "$dir"/yuzu-*/bin/yuzu doctor >/dev/null || true
 
       - name: Upload build
         uses: actions/upload-artifact@v4
