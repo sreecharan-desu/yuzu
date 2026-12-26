@@ -43,7 +43,7 @@ enum ArchiveSafety {
         p.standardInput = FileHandle.nullDevice
         try p.run()
         // Drain stderr on another thread so a noisy tool cannot fill the pipe and stall.
-        let errBox = DataBox()
+        let errBox = StderrBox()
         let drained = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             errBox.data = err.fileHandleForReading.readDataToEndOfFile()
@@ -60,6 +60,6 @@ enum ArchiveSafety {
     }
 }
 
-private final class DataBox: @unchecked Sendable {
+private final class StderrBox: @unchecked Sendable {
     var data = Data()
 }
