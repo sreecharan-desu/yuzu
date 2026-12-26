@@ -16,7 +16,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 Mac office conversions without LibreOffice, a more reliable Linux command line, and the first Windows command line.
 
 ### Download
-- macOS: `Yuzu.dmg` and `Yuzu.app.zip`, each with a `.sha256` file. The app is ad-hoc signed. On first launch use System Settings → Privacy & Security → Open Anyway.
+- macOS: `Yuzu.dmg` and `Yuzu.dmg.sha256`. The app is ad-hoc signed. On first launch use System Settings → Privacy & Security → Open Anyway.
 - Linux: `yuzu-1.3.0-linux-x86_64.tar.gz`, `yuzu_1.3.0_amd64.deb`, and `yuzu-linux.sha256`.
 - Windows: `yuzu-1.3.0-windows-x64.zip` and `yuzu-windows.sha256`.
 
