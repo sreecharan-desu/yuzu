@@ -3,41 +3,14 @@ import Foundation
 /// Rejects archive members that would write outside the destination, including later writes through a symlink.
 enum ArchiveSafety {
     static func unsafeReason(member: String) -> String? {
-        if member.isEmpty { return "empty archive member name" }
-        if member.hasPrefix("/") || member.hasPrefix("\\") { return "archive member \(member) is an absolute path" }
-        // Windows drive paths such as C:\Windows\...
-        if member.count >= 2 {
-            let chars = Array(member)
-            if chars[0].isLetter && chars[1] == ":" {
-                return "archive member \(member) is an absolute path"
-            }
-        }
-        let parts = member.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-            + member.split(separator: "\\", omittingEmptySubsequences: false).map(String.init)
-        if parts.contains("..") { return "archive member \(member) contains .." }
-        return nil
-    }
-
-    static func listMembers(archive: URL, tools: Tools) throws -> [String] {
-        let name = archive.lastPathComponent.lowercased()
-        if name.hasSuffix(".zip") {
-            if let unzip = tools.path("unzip") {
-                let listed = try capture(unzip, ["-Z", "-1", "--", archive.path])
-                return listed.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-            }
-            guard let tar = tools.path("tar") else { throw PlanError.missingTool("unzip") }
-            let listed = try capture(tar, ["-tf", archive.path])
-            return listed.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-        }
-        guard let tar = tools.path("tar") else { throw PlanError.missingTool("tar") }
-        let listed = try capture(tar, ["-tf", archive.path])
-        return listed.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
+        ArchiveRules.nameViolation(member)
     }
 
     static func rejectUnsafeMembers(in archive: URL, tools: Tools) throws {
-        for member in try listMembers(archive: archive, tools: tools) {
-            if let why = unsafeReason(member: member) { throw PlanError.failed(why) }
-        }
+        let limits = ArchiveRules.Limits(freeBytes: ArchiveRules.freeBytes(at: FileManager.default.temporaryDirectory.path))
+        let why = try ArchiveRules.inspect(archive: archive.path, unzip: tools.path("unzip"), tar: tools.path("tar"),
+                                           limits: limits, run: capture)
+        if let why { throw PlanError.failed(why) }
     }
 
     /// After extraction, every path must stay inside `dest`, and no symlink may point outside it.
@@ -69,13 +42,24 @@ enum ArchiveSafety {
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
         try p.run()
+        // Drain stderr on another thread so a noisy tool cannot fill the pipe and stall.
+        let errBox = StderrBox()
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            errBox.data = err.fileHandleForReading.readDataToEndOfFile()
+            drained.signal()
+        }
         let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        drained.wait()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else {
-            let msg = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let msg = String(decoding: errBox.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw PlanError.failed("could not list \( (tool as NSString).lastPathComponent): \(msg)")
         }
         return String(decoding: data, as: UTF8.self)
     }
+}
+
+private final class StderrBox: @unchecked Sendable {
+    var data = Data()
 }

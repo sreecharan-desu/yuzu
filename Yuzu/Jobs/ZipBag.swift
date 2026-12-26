@@ -90,13 +90,6 @@ enum ZipBag {
         return out
     }
 
-    /// True when a zip member would escape the extract folder.
-    static func isUnsafeMember(_ name: String) -> Bool {
-        if name.hasPrefix("/") || name.hasPrefix("\\") { return true }
-        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
-        return parts.contains("..")
-    }
-
     private static func string(_ tool: String, _ args: [String]) throws -> String {
         String(decoding: try bytes(tool, args), as: UTF8.self)
     }
