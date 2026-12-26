@@ -2,7 +2,7 @@
 
 Yuzu is a macOS menu bar app for files. Drag a file, tap a modifier key, and drop it on a ring option. The result is saved next to the original and never overwrites an existing file.
 
-Linux and Windows command-line builds use the same naming, Markdown, subtitle, and CSV helpers. Site: [yuzu-blush.vercel.app](https://yuzu-blush.vercel.app)
+Linux and Windows command-line builds use the same naming, Markdown, subtitle, and CSV helpers. Site: [yuzu.sreecharandesu.in](https://yuzu.sreecharandesu.in)
 
 <p align="center">
   <img src="docs/hero.jpg" width="100%" alt="Yuzu convert ring open under the pointer">
