@@ -9,7 +9,7 @@ Set-Location (Join-Path $PSScriptRoot "..")
 
 # Git for Windows checks symlinks out as links when Developer Mode is on. If a checkout
 # left the link target as file text, copy the real shared sources into place for this build.
-foreach ($name in @("Markdown.swift", "OutputNamer.swift")) {
+foreach ($name in @("ArchiveRules.swift", "Markdown.swift", "OutputNamer.swift")) {
     $shared = Join-Path "linux\Sources\YuzuLinuxCore\Shared" $name
     $source = Join-Path "Yuzu\Jobs" $name
     $text = Get-Content $shared -Raw -ErrorAction SilentlyContinue

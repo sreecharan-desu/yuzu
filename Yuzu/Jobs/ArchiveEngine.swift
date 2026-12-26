@@ -101,17 +101,12 @@ enum ArchiveEngine {
     }
 
     private static func rejectUnsafeMembers(_ src: URL) throws {
-        let ext = src.pathExtension.lowercased()
-        let names: [String]
-        if ext == "zip" {
-            names = (try? ZipBag.entries(src)) ?? []
-        } else {
-            let r = try ToolLocator.run("/usr/bin/tar", ["-tf", src.path], check: false)
-            names = r.stdout.split(separator: "\n").map(String.init)
+        let limits = ArchiveRules.Limits(freeBytes: ArchiveRules.freeBytes(at: NSTemporaryDirectory()))
+        // A failed listing throws here, so an archive that cannot be inspected is never extracted.
+        let why = try ArchiveRules.inspect(archive: src.path, unzip: "/usr/bin/unzip", tar: "/usr/bin/tar", limits: limits) { tool, args in
+            try ToolLocator.run(tool, args).stdout
         }
-        if names.contains(where: ZipBag.isUnsafeMember) {
-            throw YuzuError.unsupported("This archive contains a path that would write outside the extract folder.")
-        }
+        if let why { throw YuzuError.unsupported("Yuzu did not extract this archive: \(why).") }
     }
 
     private static func rejectEscapes(in dir: URL) throws {

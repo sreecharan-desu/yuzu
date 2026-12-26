@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Security
+- Archives are rejected when their contents cannot be listed. The Mac app previously extracted them anyway.
+- Links that point outside the archive, and files that would be written through a link, are rejected before extraction. This includes repacking, where a crafted tar could previously copy files from your disk into the new zip.
+- Extraction is refused above 500,000 entries, 20 GiB unpacked, or the free disk space. Sizes are the ones the archive declares.
+
 ### Planned
 - More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
 - Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
