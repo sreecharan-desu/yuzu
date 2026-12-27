@@ -88,6 +88,7 @@ jobs:
           grep -q WEBVTT "$dir/a.vtt"
           "$dir"/yuzu-*/bin/yuzu targets "$dir/a.srt" | grep -qx vtt
           "$dir"/yuzu-*/bin/yuzu doctor >/dev/null || true
+          scripts/e2e-linux.sh "$dir"/yuzu-*/bin/yuzu
 
       - name: Upload build
         uses: actions/upload-artifact@v4
