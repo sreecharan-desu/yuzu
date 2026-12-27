@@ -6,15 +6,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-### Security
-- Archives are rejected when their contents cannot be listed. The Mac app previously extracted them anyway.
-- Links that point outside the archive, and files that would be written through a link, are rejected before extraction. This includes repacking, where a crafted tar could previously copy files from your disk into the new zip.
-- Extraction is refused above 500,000 entries, 20 GiB unpacked, or the free disk space. Sizes are the ones the archive declares.
-
 ### Planned
 - More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
 - Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
 - Dragging several Float items out at once, rubber-band selection and Quick Look in Float.
+
+## [1.3.1] - 2026-12-27
+
+Archive safety fixes. Update if you open archives you did not make yourself.
+
+### Download
+- macOS: `Yuzu.dmg` and `Yuzu.dmg.sha256`. The app is ad-hoc signed. On first launch use System Settings → Privacy & Security → Open Anyway.
+- Linux: `yuzu-1.3.1-linux-x86_64.tar.gz`, `yuzu_1.3.1_amd64.deb`, and `yuzu-linux.sha256`.
+- Windows: `yuzu-1.3.1-windows-x64.zip` and `yuzu-windows.sha256`.
+
+### Security
+- Archives are rejected when their contents cannot be listed. The Mac app previously extracted them anyway.
+- Links that point outside the archive, and files that would be written through a link, are rejected before extraction. This includes repacking, where a crafted tar could previously copy files from your disk into the new zip.
+- Extraction is refused above 500,000 entries, 20 GiB unpacked, or the free disk space. Sizes are the ones the archive declares.
 
 ## [1.3.0] - 2026-12-25
 
@@ -135,7 +144,8 @@ A redesign. Same features, a calmer and more consistent look.
   HEIC to JPEG about 4x faster, WebP about 2x faster.
 - Quick Look thumbnails are cached.
 
-[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.1.0...v1.2.0
