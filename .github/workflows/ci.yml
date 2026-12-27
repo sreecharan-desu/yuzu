@@ -211,7 +211,7 @@ jobs:
         run: |
           assets=(dist/Yuzu.dmg dist/Yuzu.dmg.sha256 dist/yuzu-*-linux-*.tar.gz dist/yuzu_*.deb dist/yuzu-linux.sha256 dist/yuzu-*-windows-*.zip dist/yuzu-windows.sha256)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            # release.yml may have created the tag release with Yuzu.app.zip already
+            # A re-run finds the release already there, so replace its assets
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
