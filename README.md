@@ -127,7 +127,7 @@ docs/          screenshots, signing, Linux notes, and Windows notes
 swift test
 ```
 
-CI builds the Mac app on `macos-latest`, runs the Linux tests and package on Ubuntu 24.04, and runs the Windows tests and package on `windows-latest`.
+CI builds the Mac app on `macos-15`, runs the Linux tests and package on Ubuntu 24.04, and runs the Windows tests and package on `windows-2025`.
 
 ## License
 
