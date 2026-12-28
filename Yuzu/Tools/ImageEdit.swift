@@ -116,7 +116,10 @@ enum ImageEdit {
         if a.exposure != 0 { let f = CIFilter.exposureAdjust(); f.inputImage = img; f.ev = Float(a.exposure); img = f.outputImage ?? img }
         if a.highlights != 0 || a.shadows != 0 {
             let f = CIFilter.highlightShadowAdjust(); f.inputImage = img
-            f.highlightAmount = Float(1 - max(0, -a.highlights) / 100 * 0.9 + max(0, a.highlights) / 100 * 0.0)
+            let cut: Double = max(0, -a.highlights) / 100 * 0.9
+            let boost: Double = max(0, a.highlights) / 100 * 0.0
+            let amount: Double = 1 - cut + boost
+            f.highlightAmount = Float(amount)
             f.shadowAmount = Float(a.shadows / 100)
             img = f.outputImage ?? img
             if a.highlights > 0 { let e = CIFilter.exposureAdjust(); e.inputImage = img; e.ev = Float(a.highlights / 100 * 0.35); img = e.outputImage ?? img }
@@ -181,13 +184,16 @@ enum ImageEdit {
         case .ellipse:
             ctx.strokeEllipse(in: CGRect(p1: first, p2: last))
         case .arrow:
-            let angle = atan2(last.y - first.y, last.x - first.x)
+            let angle: Double = Foundation.atan2(Double(last.y - first.y), Double(last.x - first.x))
             let head = max(lw * 4.2, 10)
-            let base = CGPoint(x: last.x - cos(angle) * head * 0.8, y: last.y - sin(angle) * head * 0.8)
+            let c0 = CGFloat(Foundation.cos(angle)), s0 = CGFloat(Foundation.sin(angle))
+            let c1 = CGFloat(Foundation.cos(angle - 0.45)), s1 = CGFloat(Foundation.sin(angle - 0.45))
+            let c2 = CGFloat(Foundation.cos(angle + 0.45)), s2 = CGFloat(Foundation.sin(angle + 0.45))
+            let base = CGPoint(x: last.x - c0 * head * 0.8, y: last.y - s0 * head * 0.8)
             ctx.move(to: first); ctx.addLine(to: base); ctx.strokePath()
             ctx.move(to: last)
-            ctx.addLine(to: CGPoint(x: last.x - cos(angle - 0.45) * head, y: last.y - sin(angle - 0.45) * head))
-            ctx.addLine(to: CGPoint(x: last.x - cos(angle + 0.45) * head, y: last.y - sin(angle + 0.45) * head))
+            ctx.addLine(to: CGPoint(x: last.x - c1 * head, y: last.y - s1 * head))
+            ctx.addLine(to: CGPoint(x: last.x - c2 * head, y: last.y - s2 * head))
             ctx.closePath(); ctx.fillPath()
         case .text:
             let fontSize = lw * 7
