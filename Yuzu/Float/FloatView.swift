@@ -1,4 +1,5 @@
 import AppKit
+import QuickLook
 import SwiftUI
 
 /// The Float shelf: a glass card of file tiles, or a small glass tab when parked on an edge.
@@ -16,6 +17,7 @@ struct FloatView: View {
                 FloatCard(model: model, controller: controller, drag: shelfDrag)
             }
         }
+        .quickLookPreview($model.preview, in: model.items)
         .onHover { controller.hoverChanged($0) }
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
@@ -113,6 +115,19 @@ struct FloatTile: View {
     @State private var thumb: NSImage?
     @State private var hovering = false
 
+    private func tileButton(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.inkSoft)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Theme.surface))
+                .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .help(title)
+    }
+
     var body: some View {
         VStack(spacing: Theme.Space.half + 2) {
             ZStack(alignment: .topTrailing) {
@@ -128,16 +143,14 @@ struct FloatTile: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control - 4, style: .continuous))
                 .shadow(Theme.Shadows.soft)
                 if hovering {
-                    Button { controller.remove(url) } label: {
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Theme.inkSoft)
-                            .frame(width: 16, height: 16)
-                            .background(Circle().fill(Theme.surface))
-                            .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
+                    HStack {
+                        tileButton("eye", "Quick Look") { controller.model.preview = url }
+                        Spacer()
+                        tileButton("xmark", "Remove from Float") { controller.remove(url) }
                     }
-                    .buttonStyle(.plain)
-                    .offset(x: 4, y: -4)
-                    .help("Remove from Float")
+                    .frame(width: 104)
+                    .offset(y: -4)
+                    .padding(.trailing, -4)
                 }
             }
             Text(url.lastPathComponent)
@@ -156,6 +169,7 @@ struct FloatTile: View {
         .onTapGesture(count: 2) { controller.open(url) }
         .onDrag { NSItemProvider(object: url as NSURL) }
         .contextMenu {
+            Button("Quick Look") { controller.model.preview = url }
             Button("Open") { controller.open(url) }
             Button("Show in Finder") { controller.reveal(url) }
             Button("Copy") { controller.copy(url) }

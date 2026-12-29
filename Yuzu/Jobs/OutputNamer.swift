@@ -91,6 +91,12 @@ enum OutputNamer {
         return false
     }
 
+    /// Preview treats even stale reservations as occupied. Only a real job may clean them up.
+    private static func occupied(_ url: URL, previewing: Set<String>?) -> Bool {
+        guard let previewing else { return taken(url) }
+        return previewing.contains(url.path) || pathExists(url) || pathExists(sidecar(for: url))
+    }
+
     /// Creates an exclusive sidecar so another process cannot claim the same output name.
     @discardableResult
     private static func claim(_ url: URL) -> Bool {
@@ -124,7 +130,7 @@ enum OutputNamer {
     }
 
     /// A destination next to `source` that never overwrites anything.
-    static func destination(for source: URL, ext: String, suffix: String? = nil) -> URL {
+    static func destination(for source: URL, ext: String, suffix: String? = nil, previewing: Set<String>? = nil) -> URL {
         lock.lock(); defer { lock.unlock() }
         if reserved.count > 512 { reserved = reserved.filter { Date().timeIntervalSince($0.value) < 60 } }
         let dir = source.deletingLastPathComponent()
@@ -133,11 +139,12 @@ enum OutputNamer {
         var candidate = dir.appendingPathComponent(label).appendingPathExtension(ext)
         var n = 2
         while true {
-            if taken(candidate) || candidate.standardizedFileURL == source.standardizedFileURL {
+            if occupied(candidate, previewing: previewing) || candidate.standardizedFileURL == source.standardizedFileURL {
                 candidate = dir.appendingPathComponent("\(label) \(n)").appendingPathExtension(ext)
                 n += 1
                 continue
             }
+            if previewing != nil { return candidate }
             if claim(candidate) {
                 reserved[candidate.path] = Date()
                 remember(candidate)
@@ -159,7 +166,7 @@ extension OutputNamer {
     }
 
     /// A new folder next to `source`, e.g. "report pages", never reusing an existing name.
-    static func folder(for source: URL, suffix: String) -> URL {
+    static func folder(for source: URL, suffix: String, previewing: Set<String>? = nil) -> URL {
         lock.lock(); defer { lock.unlock() }
         if reserved.count > 512 { reserved = reserved.filter { Date().timeIntervalSince($0.value) < 60 } }
         let dir = source.deletingLastPathComponent()
@@ -167,11 +174,12 @@ extension OutputNamer {
         var candidate = dir.appendingPathComponent("\(base) \(suffix)", isDirectory: true)
         var n = 2
         while true {
-            if taken(candidate) {
+            if occupied(candidate, previewing: previewing) {
                 candidate = dir.appendingPathComponent("\(base) \(suffix) \(n)", isDirectory: true)
                 n += 1
                 continue
             }
+            if previewing != nil { return candidate }
             if claim(candidate) {
                 reserved[candidate.path] = Date()
                 remember(candidate)

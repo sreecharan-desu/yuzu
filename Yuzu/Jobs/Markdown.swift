@@ -32,7 +32,7 @@ enum Markdown {
             }
             if inCode { code.append(raw); continue }
             if trimmed.isEmpty { flushAll(); continue }
-            if let m = trimmed.firstMatch(of: /^(#{1,6})\s+(.*?)\s*#*$/) {
+            if let m = trimmed.firstMatch(of: /^(#{1,6})\s+(.*?)(?:\s+#+)?$/) {
                 flushAll()
                 let n = m.1.count
                 out.append("<h\(n)>\(inline(String(m.2)))</h\(n)>")
@@ -78,13 +78,20 @@ enum Markdown {
     static func inline(_ s: String) -> String {
         // Protect code spans first.
         var spans: [String] = []
-        var text = s.replacing(/`([^`]+)`/) { m in
+        // Reserve the two internal marker characters, including in pasted text.
+        let clean = s.replacingOccurrences(of: "\u{1}", with: "�").replacingOccurrences(of: "\u{2}", with: "�")
+        var text = clean.replacing(/`([^`]+)`/) { m in
             spans.append("<code>\(escape(String(m.1)))</code>")
             return "\u{1}\(spans.count - 1)\u{2}"
         }
         text = escape(text)
         text = text.replacing(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/) { m in String(m.1) }
-        text = text.replacing(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/) { m in "<a href=\"\(safeHref(String(m.2)))\">\(m.1)</a>" }
+        text = text.replacing(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/) { m in
+            // Keep emphasis parsing out of URLs (e.g. /a__b__c).
+            let href = m.2.contains("\u{1}") ? "#" : safeHref(String(m.2))
+            spans.append("<a href=\"\(href)\">")
+            return "\u{1}\(spans.count - 1)\u{2}\(m.1)</a>"
+        }
         text = text.replacing(/\*\*(.+?)\*\*|__(.+?)__/) { m in "<strong>\(m.1 ?? m.2 ?? "")</strong>" }
         text = sub(text, #"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)"#, "<em>$1</em>")
         text = sub(text, #"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)"#, "<em>$1</em>")

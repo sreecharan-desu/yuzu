@@ -12,6 +12,7 @@ yuzu \(version), convert files and save the result next to the original.
 
 usage:
   yuzu convert <file>... --to <format>   convert one or more files
+  yuzu convert --dry-run <file>... --to <format>   preview output paths without writing
   yuzu targets <file>...                 list formats the installed engines can make
   yuzu targets --all <file>...           list every format yuzu knows for these files
   yuzu pick <file>...                    choose a format and convert
@@ -210,11 +211,33 @@ case "targets":
     print(list.map(\.cliName).joined(separator: "\n"))
 
 case "convert":
-    guard let i = args.firstIndex(where: { $0 == "--to" || $0 == "-t" }), i + 1 < args.count else { fail("convert needs --to <format>") }
+    let previews = args.prefix { $0 != "--" }.indices.filter { args[$0] == "--dry-run" }
+    let dryRun = !previews.isEmpty
+    for index in previews.reversed() { args.remove(at: index) }
+    let options = args.prefix { $0 != "--" }
+    let formats = options.indices.filter { args[$0] == "--to" || args[$0] == "-t" }
+    guard formats.count <= 1 else { fail("choose one output format with --to") }
+    guard let i = formats.first, i + 1 < options.count else { fail("convert needs --to <format>") }
     guard let t = Target(cliName: args[i + 1]) else { fail("unknown format \(args[i + 1])") }
     args.removeSubrange(i...(i + 1))
+    if let unknown = args.prefix(while: { $0 != "--" }).first(where: { $0.hasPrefix("--") }) {
+        fail("unknown option \(unknown). Use -- before filenames starting with --")
+    }
     let files = urls(args.dropFirst())
     guard !files.isEmpty else { fail("convert needs at least one file") }
+    if dryRun {
+        let results = Planner.preview(files, to: t, tools: Tools.detect())
+        var failures = 0
+        for (src, result) in zip(files, results) {
+            switch result {
+            case .success(let dest): print("\(displayPath(src.path)) -> \(displayPath(dest.path))")
+            case .failure(let error):
+                failures += 1
+                FileHandle.standardError.write(Data(("failed \(displayPath(src.path)): \(error)\n").utf8))
+            }
+        }
+        exit(failures == 0 ? 0 : 1)
+    }
     let r = convertAll(files, to: t, runner: Runner())
     for f in r.failed { FileHandle.standardError.write(Data(("failed " + f + "\n").utf8)) }
     exit(r.failed.isEmpty ? 0 : 1)

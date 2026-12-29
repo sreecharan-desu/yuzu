@@ -72,13 +72,18 @@ Windows notes: [docs/windows.md](docs/windows.md).
 
 On the Mac, drag one or more files and tap the shortcut for Convert, Tools, or Actions.
 
+In Float, hover over a file and click the eye or right-click and choose **Quick Look**. Use the arrow keys to browse the shelf. Double-click a tile to open it in its usual app.
+
 On Linux and Windows:
 
 ```sh
 yuzu targets file.heic
+yuzu convert --dry-run talk.srt --to vtt
 yuzu convert *.srt --to vtt
 yuzu pick *.png
 ```
+
+Use `--dry-run` to check inputs, installed engines and estimated output names before a batch. It reports each problem and exits with an error if any input fails. It does not inspect file contents, run converters or reserve names, so another job can change the final paths.
 
 On Windows you can also right-click files and choose **Send to → Convert with Yuzu**.
 

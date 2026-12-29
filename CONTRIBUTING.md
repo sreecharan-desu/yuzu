@@ -58,3 +58,10 @@ powershell -File scripts/build-windows.ps1
 - Make sure `scripts/build.sh` succeeds on the Mac, and `swift test` succeeds for Linux core changes.
 
 By contributing, you agree that your contributions are licensed under the MIT License.
+
+### Float regression checks on macOS
+
+1. Drop two different files onto Float, then drop them again. Check the count stays at two and the order stays the same after relaunch.
+2. Click the eye on the second tile. Verify Quick Look starts there and the left arrow previews the first file. Press Escape and reopen from the context menu.
+3. Remove the previewed file, then clear the shelf. Verify the preview closes and both originals remain in Finder.
+4. Repeat with a docked shelf. Moving the pointer away should let the shelf collapse without interrupting Quick Look. Verify double-click and drag-out still work.

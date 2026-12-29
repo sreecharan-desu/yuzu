@@ -308,12 +308,36 @@ public enum Planner {
         return src.pathExtension.lowercased()
     }
 
+    /// Estimate a batch without starting engines or creating files. Hold names
+    /// until the whole batch is planned so equal stems get distinct outputs.
+    public static func preview(_ files: [URL], to target: Target, tools: Tools) -> [Result<URL, PlanError>] {
+        var planned = Set<String>()
+        let fm = FileManager.default
+        return files.map { src in
+            guard fm.isReadableFile(atPath: src.path) else { return .failure(.unreadable(src.lastPathComponent)) }
+            let dest = destination(for: src, to: target, previewing: planned)
+            switch plan(src, to: target, dest: dest, scratch: fm.temporaryDirectory, tools: tools) {
+            case .missing(let tool):
+                return .failure(.missingTool(tool))
+            case .unsupported(let reason):
+                return .failure(.unsupported(reason))
+            default:
+                planned.insert(dest.path)
+                return .success(dest)
+            }
+        }
+    }
+
     /// Where the output for `src` goes: next to it, never overwriting (shared OutputNamer).
     public static func destination(for src: URL, to t: Target) -> URL {
+        destination(for: src, to: t, previewing: nil)
+    }
+
+    private static func destination(for src: URL, to t: Target, previewing: Set<String>?) -> URL {
         switch t {
-        case .extract: return OutputNamer.folder(for: src, suffix: "contents")
-        case .pngPages, .jpgPages: return OutputNamer.folder(for: src, suffix: "pages")
-        default: return OutputNamer.destination(for: src, ext: t.ext)
+        case .extract: return OutputNamer.folder(for: src, suffix: "contents", previewing: previewing)
+        case .pngPages, .jpgPages: return OutputNamer.folder(for: src, suffix: "pages", previewing: previewing)
+        default: return OutputNamer.destination(for: src, ext: t.ext, previewing: previewing)
         }
     }
 }

@@ -6,6 +6,7 @@ import os
 @MainActor
 final class FloatModel: ObservableObject {
     @Published var items: [URL] = []
+    @Published var preview: URL?
     @Published var edge: FloatEdge?
     @Published var collapsed = false
     @Published var dropTargeted = false
@@ -35,7 +36,10 @@ final class FloatController {
 
     private init() {
         let paths = UserDefaults.standard.stringArray(forKey: Self.storeKey) ?? []
-        model.items = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        var seen = Set<URL>()
+        model.items = paths.map { URL(fileURLWithPath: $0) }.filter {
+            seen.insert($0).inserted && FileManager.default.fileExists(atPath: $0.path)
+        }
     }
 
     var isVisible: Bool { panel.isVisible }
@@ -62,7 +66,8 @@ final class FloatController {
     // MARK: - Items
 
     func add(_ urls: [URL], near point: NSPoint? = nil) {
-        let fresh = urls.filter { !model.items.contains($0) }
+        var seen = Set(model.items)
+        let fresh = urls.filter { seen.insert($0).inserted }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { model.items.append(contentsOf: fresh) }
         persist()
         log.info("Float: added \(fresh.count) item(s), now \(self.model.items.count)")
@@ -88,6 +93,7 @@ final class FloatController {
     }
 
     func remove(_ url: URL) {
+        if model.preview == url { model.preview = nil }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { model.items.removeAll { $0 == url } }
         persist()
         if model.items.isEmpty, model.edge == nil { hide() } else if !model.collapsed { resizeForItems() }
@@ -100,6 +106,7 @@ final class FloatController {
     }
 
     func hide() {
+        model.preview = nil
         panel.orderOut(nil)
         model.edge = nil
         model.collapsed = false

@@ -60,6 +60,16 @@ final class MarkdownConversionTests: XCTestCase {
         XCTAssertEqual(Markdown.inline("[rel](../notes.md)"), "<a href=\"../notes.md\">rel</a>")
     }
 
+    func testHeadingPreservesLiteralHashes() {
+        XCTAssertEqual(Markdown.toHTML("# C#\n## F# ##"), "<h1>C#</h1>\n<h2>F#</h2>")
+    }
+
+    func testInlineMarkersAndLinkFormatting() {
+        XCTAssertEqual(Markdown.inline("\u{1}99\u{2} `ok`"), "�99� <code>ok</code>")
+        XCTAssertEqual(Markdown.inline("[**docs**](https://example.org/a__b__c)"),
+                       "<a href=\"https://example.org/a__b__c\"><strong>docs</strong></a>")
+    }
+
     func testDocumentToHTMLWrapper() {
         let body = Markdown.toHTML("# hi")
         let page = Native.html(title: "Report <1>", body: body)

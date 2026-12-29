@@ -34,6 +34,19 @@ check "converting again succeeds" "$bin" convert 'two words.srt' --to vtt
 check "an existing file is not overwritten" grep -qx keep 'two words.vtt'
 check "the new copy gets its own name" test -f 'two words 2.vtt'
 
+echo 0 > '.yuzu-reserve-two words 3.vtt'
+check "preview skips existing files and reservations" sh -c '
+  "$0" convert --dry-run "two words.srt" "two words.srt" --to vtt > plan &&
+  grep -q "two words 4.vtt$" plan && grep -q "two words 5.vtt$" plan' "$bin"
+check "preview leaves files untouched" sh -c '
+  grep -qx 0 ".yuzu-reserve-two words 3.vtt" && test ! -e "two words 4.vtt" && test ! -e "two words 5.vtt"'
+check "preview reports partial failure" exits 1 "$bin" convert --dry-run t.csv missing.csv -t tsv
+check "preview flag also works last" "$bin" convert t.csv -t tsv --dry-run
+check "mistyped flags stop before writing" exits 1 "$bin" convert t.csv -t tsv --dryrun
+check "preview does not convert valid inputs" test ! -e t.tsv
+check "conflicting formats are rejected" exits 1 "$bin" convert t.csv -t tsv --to html
+check "invalid options leave no partial output" test ! -e t.tsv
+
 check "csv to tsv" "$bin" convert t.csv --to tsv
 check "a quoted comma stays in one field" sh -c 'grep -q "$(printf "ada\tx,y")" t.tsv'
 check "markdown to html" sh -c '"$0" convert n.md --to html && grep -q "<h1" n.html' "$bin"

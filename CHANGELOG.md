@@ -6,10 +6,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- Quick Look in Float on macOS. Use the eye button or the file’s context menu to browse the shelf.
+- Preview Linux and Windows conversions with `yuzu convert --dry-run`, including numbered output names.
+
+### Fixed
+- Float keeps one tile per file when adding or restoring repeated paths.
+- Markdown export preserves headings like C#, leaves underscores in link destinations intact and handles pasted control characters.
+- Conflicting output formats and unknown long options stop CLI conversion before any files are written.
+
 ### Planned
 - More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
 - Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
-- Dragging several Float items out at once, rubber-band selection and Quick Look in Float.
+- Dragging several Float items out at once and rubber-band selection.
 
 ## [1.3.1] - 2026-12-27
 
