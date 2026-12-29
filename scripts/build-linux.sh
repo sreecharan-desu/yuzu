@@ -2,6 +2,7 @@
 # builds the linux cli (yuzu) and packs dist/yuzu-<version>-linux-<arch>.tar.gz and a .deb.
 # usage: scripts/build-linux.sh [--skip-tests]
 # needs a swift toolchain (swiftly or swift.org tarball). the mac app uses scripts/build.sh instead.
+# release builds run in the swift:<version>-jammy image so the binary works on glibc 2.35 and newer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml | head -1)
@@ -33,6 +34,12 @@ tarball=dist/yuzu-$version-linux-$arch.tar.gz
 tar -C build/linux -czf "$tarball" "yuzu-$version-linux-$arch"
 
 if command -v dpkg-deb >/dev/null 2>&1; then
+  # The binary only runs on a glibc at least as new as the build machine's, so say so in Depends.
+  libc_dep=libc6
+  if command -v objdump >/dev/null 2>&1; then
+    glibc_min=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+    [ -n "$glibc_min" ] && libc_dep="libc6 (>= $glibc_min)"
+  fi
   deb=build/linux/deb
   mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/512x512/apps" "$deb/usr/share/yuzu"
   cp "$bin" "$deb/usr/bin/yuzu"
@@ -44,7 +51,7 @@ Package: yuzu
 Version: $version
 Architecture: $debarch
 Maintainer: Sreecharan Desu <noreply@github.com>
-Depends: libc6, libstdc++6
+Depends: $libc_dep, libstdc++6
 Recommends: ffmpeg, imagemagick, librsvg2-bin, libheif-plugin-libde265, libheif-plugin-aomenc, pandoc, poppler-utils, zip, unzip, zenity | kdialog, libnotify-bin
 Suggests: libreoffice-writer, libreoffice-calc, libreoffice-impress, libreoffice-draw
 Section: utils
