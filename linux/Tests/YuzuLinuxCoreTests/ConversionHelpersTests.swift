@@ -146,6 +146,11 @@ final class OutputNamerConversionTests: XCTestCase {
 }
 
 final class SubtitleConversionTests: XCTestCase {
+    func testSubtitleWhitespace() {
+        let cues = Subtitles.parse("\u{FEFF}00:01 --> 00:02\talign:start\r\nfirst\r\n \t\r\n00:03 --> 00:04\r\nsecond")
+        XCTAssertEqual(cues.map(\.text), ["first", "second"])
+    }
+
     func testSubtitleIntervals() {
         let cues = Subtitles.parse("00:03 --> 00:01\nbad\n\n00:01 --> 00:01\nzero\n\n00:02 --> 00:04\nOK")
         XCTAssertEqual(cues.map(\.text), ["OK"])

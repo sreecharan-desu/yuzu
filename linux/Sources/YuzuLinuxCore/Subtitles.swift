@@ -8,14 +8,17 @@ public enum Subtitles {
     }
 
     public static func parse(_ text: String) -> [Cue] {
-        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let input = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let normalized = input.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var cues: [Cue] = []
-        for block in normalized.components(separatedBy: "\n\n") {
-            let lines = block.components(separatedBy: "\n").filter { !$0.isEmpty }
+        let linesByBlock = normalized.components(separatedBy: "\n").split {
+            $0.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        for lines in linesByBlock {
             guard let idx = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
             let parts = lines[idx].components(separatedBy: "-->")
             guard parts.count == 2, let a = seconds(parts[0]),
-                  let b = seconds(parts[1].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").first ?? "") else { continue }
+                  let b = seconds(parts[1].trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first ?? "") else { continue }
             let body = lines[(idx + 1)...].joined(separator: "\n")
             if b > a && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { cues.append(Cue(start: a, end: b, text: body)) }
         }
