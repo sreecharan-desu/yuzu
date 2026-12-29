@@ -121,8 +121,6 @@ public enum Catalog {
     /// Targets shared by every file in a batch.
     public static func targets(for urls: [URL]) -> [Target] {
         guard let first = urls.first else { return [] }
-        let kinds = Set(urls.map(Kind.of))
-        guard kinds.count == 1 else { return [] }
         var common = targets(for: Kind.of(first), sourceExt: first.pathExtension.lowercased())
         for u in urls.dropFirst() {
             let t = Set(targets(for: Kind.of(u), sourceExt: u.pathExtension.lowercased()))

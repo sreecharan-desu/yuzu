@@ -24,6 +24,12 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(Catalog.targets(for: .other, sourceExt: "xyz"), [])
     }
 
+    func testMixedBatchTargets() {
+        let files = ["notes.md", "talk.srt"].map { URL(fileURLWithPath: $0) }
+        XCTAssertEqual(Catalog.targets(for: files), [.txt])
+        XCTAssertEqual(Catalog.readyTargets(for: files, tools: .detect()), [.txt])
+    }
+
     func testSharedTargets() {
         let a = URL(fileURLWithPath: "/tmp/a.png"), b = URL(fileURLWithPath: "/tmp/b.jpg")
         let both = Catalog.targets(for: [a, b])
