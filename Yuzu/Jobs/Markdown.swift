@@ -7,7 +7,7 @@ enum Markdown {
         var out: [String] = []
         var para: [String] = []
         var list: (ordered: Bool, items: [String])?
-        var inCode = false
+        var fence: (marker: Character, count: Int)?
         var code: [String] = []
         var quote: [String] = []
 
@@ -25,12 +25,22 @@ enum Markdown {
         for raw in md.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
             let line = raw.replacingOccurrences(of: "\t", with: "    ")
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                if inCode { out.append("<pre><code>\(escape(code.joined(separator: "\n")))</code></pre>"); code = []; inCode = false }
-                else { flushAll(); inCode = true }
+            if let active = fence {
+                if trimmed.count >= active.count && trimmed.allSatisfy({ $0 == active.marker }) {
+                    out.append("<pre><code>\(escape(code.joined(separator: "\n")))</code></pre>")
+                    code = []
+                    fence = nil
+                } else { code.append(raw) }
                 continue
             }
-            if inCode { code.append(raw); continue }
+            if let marker = trimmed.first, marker == "`" || marker == "~" {
+                let count = trimmed.prefix { $0 == marker }.count
+                if count >= 3 {
+                    flushAll()
+                    fence = (marker, count)
+                    continue
+                }
+            }
             if trimmed.isEmpty { flushAll(); continue }
             if let m = trimmed.firstMatch(of: /^(#{1,6})\s+(.*?)(?:\s+#+)?$/) {
                 flushAll()
@@ -60,7 +70,7 @@ enum Markdown {
             flushList(); flushQuote()
             para.append(trimmed)
         }
-        if inCode { out.append("<pre><code>\(escape(code.joined(separator: "\n")))</code></pre>") }
+        if fence != nil { out.append("<pre><code>\(escape(code.joined(separator: "\n")))</code></pre>") }
         flushAll()
         return out.joined(separator: "\n")
     }
