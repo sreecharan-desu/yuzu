@@ -11,6 +11,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
 - Dragging several Float items out at once and rubber-band selection.
 
+## [1.4.1] - 2026-12-29
+
+### Fixed
+- Conversions no longer hang when Yuzu cannot reserve a filename in a read-only folder.
+- Linux builds run on Ubuntu 22.04 and Debian 12. The Debian package now declares its minimum glibc version.
+- Linux ZIP operations require the appropriate `zip` or `unzip` tool so a tar archive cannot be mistaken for a ZIP file.
+- Markdown export keeps balanced parentheses in link destinations such as Wikipedia URLs.
+
+Download `Yuzu.dmg` for macOS, `yuzu-1.4.1-windows-x64.zip` for Windows or the x86_64 tarball or amd64 Debian package for Linux. Verify downloads with the accompanying SHA-256 files. The macOS app is ad-hoc signed and has not been notarized.
+
 ## [1.4.0] - 2026-12-29
 
 Preview files in Float on macOS and check batch conversions before writing files on Linux and Windows.
@@ -165,7 +175,8 @@ A redesign. Same features, a calmer and more consistent look.
   HEIC to JPEG about 4x faster, WebP about 2x faster.
 - Quick Look thumbnails are cached.
 
-[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.2.1...v1.3.0
