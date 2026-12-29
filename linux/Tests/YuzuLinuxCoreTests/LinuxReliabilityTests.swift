@@ -132,6 +132,39 @@ final class LinuxReliabilityTests: XCTestCase {
         XCTAssertTrue(FormatCheck.matches(out, target: .jpg))
     }
 
+    func testUnwritableFolderFailsInsteadOfHanging() throws {
+        #if os(Windows)
+        throw XCTSkip("folder permissions work differently on Windows")
+        #else
+        guard getuid() != 0 else { throw XCTSkip("root can write to read-only folders") }
+        let locked = dir.appendingPathComponent("locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        let src = locked.appendingPathComponent("talk.srt")
+        try "1\n00:00:01,000 --> 00:00:02,000\nhi\n".write(to: src, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        // Before the fix the name search spun forever here, so run it on a worker and give it a deadline.
+        let finished = DispatchSemaphore(value: 0)
+        let outcome = OutcomeBox()
+        DispatchQueue.global().async {
+            do { outcome.value = .success(try Runner(tools: Tools(paths: [:])).convert(src, to: .vtt)) }
+            catch { outcome.value = .failure(error) }
+            finished.signal()
+        }
+        guard finished.wait(timeout: .now() + 10) == .success else {
+            return XCTFail("converting into a read-only folder did not finish")
+        }
+        guard case .failure(let error) = outcome.value else { return XCTFail("expected an error, got \(String(describing: outcome.value))") }
+        XCTAssertTrue("\(error)".contains("read-only"), "\(error)")
+        let preview = Planner.preview([src], to: .vtt, tools: Tools(paths: [:]))
+        guard case .failure(let previewError) = preview.first else { return XCTFail("dry run accepted a read-only folder") }
+        XCTAssertTrue(previewError.description.contains("read-only"), previewError.description)
+        let left = try FileManager.default.contentsOfDirectory(atPath: locked.path)
+        XCTAssertEqual(left, ["talk.srt"])
+        #endif
+    }
+
     func testSidecarReservationSurvivesASecondLookup() throws {
         let src = dir.appendingPathComponent("race.srt")
         try Data("x".utf8).write(to: src)
@@ -239,4 +272,8 @@ final class LinuxReliabilityTests: XCTestCase {
 func pythonExecutable() -> String? {
     let dirs = Tools.searchDirectories(env: ProcessInfo.processInfo.environment)
     return Tools.find("python3", in: dirs) ?? Tools.find("python", in: dirs)
+}
+
+private final class OutcomeBox: @unchecked Sendable {
+    var value: Result<URL, Error>?
 }
