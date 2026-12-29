@@ -315,6 +315,7 @@ public enum Planner {
         let fm = FileManager.default
         return files.map { src in
             guard fm.isReadableFile(atPath: src.path) else { return .failure(.unreadable(src.lastPathComponent)) }
+            if let why = unwritableFolder(for: src) { return .failure(.failed(why)) }
             let dest = destination(for: src, to: target, previewing: planned)
             switch plan(src, to: target, dest: dest, scratch: fm.temporaryDirectory, tools: tools) {
             case .missing(let tool):
@@ -326,6 +327,18 @@ public enum Planner {
                 return .success(dest)
             }
         }
+    }
+
+    /// Outputs are saved beside the source, so a folder we can't write to fails up front with a plain message.
+    /// Windows folders often carry a read-only flag that does not block writes, so the check is POSIX only.
+    static func unwritableFolder(for src: URL) -> String? {
+        #if os(Windows)
+        return nil
+        #else
+        let folder = src.deletingLastPathComponent()
+        if FileManager.default.isWritableFile(atPath: folder.path) { return nil }
+        return "can't save next to \(src.lastPathComponent) because \(folder.path) is read-only"
+        #endif
     }
 
     /// Where the output for `src` goes: next to it, never overwriting (shared OutputNamer).

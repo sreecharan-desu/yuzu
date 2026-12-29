@@ -105,6 +105,7 @@ public struct Runner: Sendable {
     public func convert(_ src: URL, to t: Target) throws -> URL {
         JobControl.shared.install()
         guard FileManager.default.isReadableFile(atPath: src.path) else { throw PlanError.unreadable(src.lastPathComponent) }
+        if let why = Planner.unwritableFolder(for: src) { throw PlanError.failed(why) }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("yuzu-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         JobControl.shared.add(scratch: scratch)

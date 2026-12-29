@@ -97,27 +97,33 @@ enum OutputNamer {
         return previewing.contains(url.path) || pathExists(url) || pathExists(sidecar(for: url))
     }
 
+    enum Claim { case claimed, taken, unavailable }
+
     /// Creates an exclusive sidecar so another process cannot claim the same output name.
-    @discardableResult
-    private static func claim(_ url: URL) -> Bool {
+    /// `taken` means another job holds the name. `unavailable` means the folder refused the
+    /// sidecar (read-only, missing, out of space), so trying the next name would loop forever.
+    private static func claim(_ url: URL) -> Claim {
         let side = sidecar(for: url)
         #if os(Windows)
         let handle = side.path.withWindowsWide { CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil) }
-        guard let handle, handle != INVALID_HANDLE_VALUE else { return false }
+        guard let handle, handle != INVALID_HANDLE_VALUE else {
+            let err = GetLastError()
+            return err == DWORD(ERROR_FILE_EXISTS) || err == DWORD(ERROR_ALREADY_EXISTS) ? .taken : .unavailable
+        }
         defer { CloseHandle(handle) }
         let bytes = Array("\(GetCurrentProcessId())\n".utf8)
         var written: DWORD = 0
         let ok = bytes.withUnsafeBytes { raw in
             WriteFile(handle, raw.baseAddress, DWORD(bytes.count), &written, nil)
         }
-        return ok
+        return ok ? .claimed : .unavailable
         #else
         let fd = open(side.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return errno == EEXIST ? .taken : .unavailable }
         let pid = "\(getpid())\n"
         _ = pid.withCString { write(fd, $0, strlen($0)) }
         close(fd)
-        return true
+        return .claimed
         #endif
     }
 
@@ -145,10 +151,17 @@ enum OutputNamer {
                 continue
             }
             if previewing != nil { return candidate }
-            if claim(candidate) {
+            switch claim(candidate) {
+            case .claimed:
                 reserved[candidate.path] = Date()
                 remember(candidate)
                 return candidate
+            case .unavailable:
+                // The folder can't hold a reservation, so it can't hold the output either.
+                // Hand back the name and let the write report the real error.
+                return candidate
+            case .taken:
+                continue
             }
         }
     }
@@ -180,10 +193,17 @@ extension OutputNamer {
                 continue
             }
             if previewing != nil { return candidate }
-            if claim(candidate) {
+            switch claim(candidate) {
+            case .claimed:
                 reserved[candidate.path] = Date()
                 remember(candidate)
                 return candidate
+            case .unavailable:
+                // The folder can't hold a reservation, so it can't hold the output either.
+                // Hand back the name and let the write report the real error.
+                return candidate
+            case .taken:
+                continue
             }
         }
     }
