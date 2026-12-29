@@ -96,8 +96,9 @@ enum Markdown {
             return "\u{1}\(spans.count - 1)\u{2}"
         }
         text = escape(text)
-        text = text.replacing(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/) { m in String(m.1) }
-        text = text.replacing(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/) { m in
+        // Destinations may hold one level of balanced parentheses, as in Wikipedia's Swift_(programming_language).
+        text = text.replacing(/!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)[^)]*\)/) { m in String(m.1) }
+        text = text.replacing(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+[^)]*)?\)/) { m in
             // Keep emphasis parsing out of URLs (e.g. /a__b__c).
             let href = m.2.contains("\u{1}") ? "#" : safeHref(String(m.2))
             spans.append("<a href=\"\(href)\">")
