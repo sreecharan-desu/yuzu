@@ -31,6 +31,8 @@ enum SubtitleEngine {
             $0.trimmingCharacters(in: .whitespaces).isEmpty
         }
         for lines in linesByBlock {
+            if input.hasPrefix("WEBVTT"), let first = lines.first,
+               first == "NOTE" || first.hasPrefix("NOTE ") || first.hasPrefix("NOTE\t") { continue }
             guard let idx = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
             let parts = lines[idx].components(separatedBy: "-->")
             guard parts.count == 2, let a = seconds(parts[0]),
