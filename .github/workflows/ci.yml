@@ -75,10 +75,27 @@ jobs:
       - name: Install test tools
         run: sudo apt-get install -y --no-install-recommends zip unzip
 
-      - name: Build, test and package
+      - name: Test
         run: |
           swift --version
-          scripts/build-linux.sh
+          swift test
+
+      - name: Build and package on Ubuntu 22.04
+        # A binary built on 24.04 needs glibc 2.38 and will not start on Ubuntu 22.04 or Debian 12.
+        # Building in the jammy image keeps the floor at glibc 2.35.
+        run: |
+          rm -rf .build
+          docker run --rm -v "$PWD:/src" -w /src swift:6.1.2-jammy scripts/build-linux.sh --skip-tests
+          sudo chown -R "$(id -u):$(id -g)" .build build dist
+
+      - name: Check the binary starts on older distributions
+        run: |
+          dir=$(mktemp -d)
+          tar -C "$dir" -xzf dist/yuzu-*-linux-*.tar.gz
+          for image in ubuntu:22.04 debian:12; do
+            docker run --rm -v "$dir:/y:ro" "$image" sh -c '/y/yuzu-*/bin/yuzu --version'
+          done
+          dpkg-deb -f dist/yuzu_*.deb Depends | grep -q 'libc6 (>= 2.35)'
 
       - name: Smoke test the packaged binary
         run: |

@@ -30,7 +30,7 @@ Signing notes: [docs/SIGNING.md](docs/SIGNING.md).
 
 ### Linux
 
-Download the tar.gz or `.deb` and `yuzu-linux.sha256` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). From the directory that holds those files:
+Download the tar.gz or `.deb` and `yuzu-linux.sha256` from [Releases](https://github.com/sreecharan-desu/yuzu/releases/latest). The build is for x86_64 and needs glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12, Fedora 36 or later. From the directory that holds those files:
 
 ```sh
 sha256sum -c yuzu-linux.sha256
