@@ -47,7 +47,7 @@ jobs:
           (cd dist && shasum -a 256 -c Yuzu.dmg.sha256)
 
       - name: Upload build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Yuzu-${{ github.sha }}
           path: |
@@ -110,7 +110,7 @@ jobs:
           scripts/e2e-linux.sh "$dir"/yuzu-*/bin/yuzu
 
       - name: Upload build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Yuzu-linux-${{ github.sha }}
           path: |
@@ -183,7 +183,7 @@ jobs:
           exit 0
 
       - name: Upload build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Yuzu-windows-${{ github.sha }}
           path: |
