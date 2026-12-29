@@ -6,6 +6,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Planned
+- More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
+- Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
+- Dragging several Float items out at once and rubber-band selection.
+
+## [1.4.0] - 2026-12-29
+
+Preview files in Float on macOS and check batch conversions before writing files on Linux and Windows.
+
+### Downloads
+- macOS — `Yuzu.dmg` and `Yuzu.dmg.sha256`. The app is ad-hoc signed and has not been notarized.
+- Linux — `yuzu-1.4.0-linux-x86_64.tar.gz` or `yuzu_1.4.0_amd64.deb` and `yuzu-linux.sha256`.
+- Windows — `yuzu-1.4.0-windows-x64.zip` and `yuzu-windows.sha256`.
+
 ### Added
 - Mixed-file format discovery, per-format engine guidance with `targets --explain` and CLI batch summaries.
 - Markdown HTML export supports tilde fences, longer backtick fences and ordered lists starting above one.
@@ -17,11 +31,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Float keeps one tile per file when adding or restoring repeated paths.
 - Markdown export preserves headings like C#, leaves underscores in link destinations intact and handles pasted control characters.
 - Conflicting output formats and unknown long options stop CLI conversion before any files are written.
-
-### Planned
-- More conversion paths: image to DOCX, Pages, Keynote and Numbers export, RAR extraction.
-- Collage, video snapshot, export GIF tool, audio visualizer and trim silence.
-- Dragging several Float items out at once and rubber-band selection.
 
 ## [1.3.1] - 2026-12-27
 
@@ -156,7 +165,8 @@ A redesign. Same features, a calmer and more consistent look.
   HEIC to JPEG about 4x faster, WebP about 2x faster.
 - Quick Look thumbnails are cached.
 
-[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/sreecharan-desu/yuzu/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/sreecharan-desu/yuzu/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/sreecharan-desu/yuzu/compare/v1.2.0...v1.2.1
