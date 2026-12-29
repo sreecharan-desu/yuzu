@@ -69,6 +69,16 @@ final class MarkdownConversionTests: XCTestCase {
         XCTAssertEqual(Markdown.inline("[rel](../notes.md)"), "<a href=\"../notes.md\">rel</a>")
     }
 
+    func testLinkDestinationsKeepBalancedParentheses() {
+        XCTAssertEqual(Markdown.inline("[Swift](https://en.wikipedia.org/wiki/Swift_(programming_language))"),
+                       "<a href=\"https://en.wikipedia.org/wiki/Swift_(programming_language)\">Swift</a>")
+        XCTAssertEqual(Markdown.inline("[a](https://x.org/a_(b) \"title\") end"),
+                       "<a href=\"https://x.org/a_(b)\">a</a> end")
+        XCTAssertEqual(Markdown.inline("[x](javascript:alert(1))"), "<a href=\"#\">x</a>")
+        XCTAssertEqual(Markdown.inline("![chart](img/a_(1).png) done"), "chart done")
+        XCTAssertEqual(Markdown.inline("([note](https://x.org/n))"), "(<a href=\"https://x.org/n\">note</a>)")
+    }
+
     func testHeadingPreservesLiteralHashes() {
         XCTAssertEqual(Markdown.toHTML("# C#\n## F# ##"), "<h1>C#</h1>\n<h2>F#</h2>")
     }
