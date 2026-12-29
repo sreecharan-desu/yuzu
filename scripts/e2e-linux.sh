@@ -25,6 +25,8 @@ printf '1\n00:00:01,000 --> 00:00:02,000\nhello\n' > 'two words.srt'
 printf 'name,note\nada,"x,y"\n' > t.csv
 printf '# Title\n\nbody\n' > n.md
 
+check "mixed batch lists shared text format" sh -c '"$0" targets n.md "two words.srt" | grep -qx txt' "$bin"
+check "target details include readiness" sh -c '"$0" targets --explain n.md | grep -Eq "^html[[:space:]]+ready$"' "$bin"
 check "version" sh -c '"$0" --version | grep -q "^yuzu "' "$bin"
 check "srt to vtt, with a space in the name" "$bin" convert 'two words.srt' --to vtt
 check "vtt has a header and the text" sh -c 'grep -q WEBVTT "two words.vtt" && grep -q hello "two words.vtt"'

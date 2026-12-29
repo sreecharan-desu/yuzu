@@ -15,6 +15,7 @@ usage:
   yuzu convert --dry-run <file>... --to <format>   preview output paths without writing
   yuzu targets <file>...                 list formats the installed engines can make
   yuzu targets --all <file>...           list every format yuzu knows for these files
+  yuzu targets --explain <file>...       show readiness and missing engines per format
   yuzu pick <file>...                    choose a format and convert
   yuzu doctor                            show engines, and exit 1 if a conversion engine is missing
   yuzu --version
@@ -201,12 +202,31 @@ case "doctor":
 case "targets":
     var rest = Array(args.dropFirst())
     let showAll = rest.first == "--all"
-    if showAll { rest.removeFirst() }
+    let explain = rest.first == "--explain"
+    if showAll || explain { rest.removeFirst() }
     let files = urls(rest[...])
     guard !files.isEmpty else { fail("targets needs at least one file") }
     let known = Catalog.targets(for: files)
     if known.isEmpty { fail("no shared formats for these files") }
-    let list = showAll ? known : Catalog.readyTargets(for: files, tools: Tools.detect())
+    let tools = Tools.detect()
+    if explain {
+        var reasons: [Target: Set<String>] = [:]
+        let scratch = FileManager.default.temporaryDirectory
+        for target in known {
+            let dest = scratch.appendingPathComponent("yuzu-plan." + target.ext)
+            for file in files {
+                switch Planner.plan(file, to: target, dest: dest, scratch: scratch, tools: tools) {
+                case .missing(let name): reasons[target, default: []].insert(PlanError.missingTool(name).description)
+                case .unsupported(let why): reasons[target, default: []].insert(why)
+                default: break
+                }
+            }
+            let status = reasons[target]?.sorted().joined(separator: " / ") ?? "ready"
+            print("\(target.cliName)\t\(status)")
+        }
+        exit(0)
+    }
+    let list = showAll ? known : Catalog.readyTargets(for: files, tools: tools)
     if list.isEmpty { fail("no installed engine can convert these files; run yuzu doctor") }
     print(list.map(\.cliName).joined(separator: "\n"))
 
