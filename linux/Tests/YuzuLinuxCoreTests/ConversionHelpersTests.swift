@@ -146,6 +146,11 @@ final class OutputNamerConversionTests: XCTestCase {
 }
 
 final class SubtitleConversionTests: XCTestCase {
+    func testSubtitleIntervals() {
+        let cues = Subtitles.parse("00:03 --> 00:01\nbad\n\n00:01 --> 00:01\nzero\n\n00:02 --> 00:04\nOK")
+        XCTAssertEqual(cues.map(\.text), ["OK"])
+    }
+
     func testSubtitleInvalidTimes() {
         for time in ["00:nan", "00:inf", "00:60", "-1:00", "1::03", "999999999999999999:00"] {
             XCTAssertNil(Subtitles.seconds(time), time)

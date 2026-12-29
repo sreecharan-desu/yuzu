@@ -33,7 +33,7 @@ enum SubtitleEngine {
             guard parts.count == 2, let a = seconds(parts[0]),
                   let b = seconds(parts[1].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").first ?? "") else { continue }
             let body = lines[(idx + 1)...].joined(separator: "\n")
-            if !body.isEmpty { cues.append(Cue(start: a, end: b, text: body)) }
+            if b > a && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { cues.append(Cue(start: a, end: b, text: body)) }
         }
         return cues
     }
