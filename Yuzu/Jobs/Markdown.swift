@@ -6,7 +6,7 @@ enum Markdown {
     static func toHTML(_ md: String) -> String {
         var out: [String] = []
         var para: [String] = []
-        var list: (ordered: Bool, items: [String])?
+        var list: (ordered: Bool, start: Int, items: [String])?
         var fence: (marker: Character, count: Int)?
         var code: [String] = []
         var quote: [String] = []
@@ -15,7 +15,8 @@ enum Markdown {
         func flushList() {
             if let l = list {
                 let tag = l.ordered ? "ol" : "ul"
-                out.append("<\(tag)>" + l.items.map { "<li>\(inline($0))</li>" }.joined() + "</\(tag)>")
+                let start = l.ordered && l.start != 1 ? " start=\"\(l.start)\"" : ""
+                out.append("<\(tag)\(start)>" + l.items.map { "<li>\(inline($0))</li>" }.joined() + "</\(tag)>")
                 list = nil
             }
         }
@@ -56,12 +57,12 @@ enum Markdown {
             }
             if let m = trimmed.firstMatch(of: /^([-*+])\s+(.*)$/) {
                 flushPara(); flushQuote()
-                if list?.ordered != false { flushList(); list = (false, []) }
+                if list?.ordered != false { flushList(); list = (false, 1, []) }
                 list?.items.append(String(m.2)); continue
             }
             if let m = trimmed.firstMatch(of: /^(\d+)[.)]\s+(.*)$/) {
                 flushPara(); flushQuote()
-                if list?.ordered != true { flushList(); list = (true, []) }
+                if list?.ordered != true { flushList(); list = (true, Int(m.1) ?? 1, []) }
                 list?.items.append(String(m.2)); continue
             }
             if list != nil, line.hasPrefix("  "), var items = list?.items, !items.isEmpty {

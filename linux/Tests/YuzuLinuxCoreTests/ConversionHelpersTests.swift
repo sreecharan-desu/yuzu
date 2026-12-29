@@ -6,6 +6,10 @@ import XCTest
 /// via linux/Sources/YuzuLinuxCore/Shared, plus the Linux-side mirrors of
 /// SubtitleEngine and SheetEngine CSV logic.
 final class MarkdownConversionTests: XCTestCase {
+    func testMarkdownListStart() {
+        XCTAssertEqual(Markdown.toHTML("7. seven\n8. eight"), "<ol start=\"7\"><li>seven</li><li>eight</li></ol>")
+    }
+
     func testMarkdownFences() {
         XCTAssertEqual(Markdown.toHTML("~~~~swift\n~~~\n<x>\n~~~~"), "<pre><code>~~~\n&lt;x&gt;</code></pre>")
         XCTAssertEqual(Markdown.toHTML("````\n```\n````"), "<pre><code>```</code></pre>")
