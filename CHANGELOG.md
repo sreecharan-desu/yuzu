@@ -7,10 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ### Added
+- Mixed-file format discovery, per-format engine guidance with `targets --explain` and CLI batch summaries.
+- Markdown HTML export supports tilde fences, longer backtick fences and ordered lists starting above one.
 - Quick Look in Float on macOS. Use the eye button or the file’s context menu to browse the shelf.
 - Preview Linux and Windows conversions with `yuzu convert --dry-run`, including numbered output names.
 
 ### Fixed
+- Subtitle imports handle a leading byte order mark, whitespace separators and tabbed settings. Invalid cue times and WebVTT notes are skipped. Transcripts preserve comparisons and decode common entities.
 - Float keeps one tile per file when adding or restoring repeated paths.
 - Markdown export preserves headings like C#, leaves underscores in link destinations intact and handles pasted control characters.
 - Conflicting output formats and unknown long options stop CLI conversion before any files are written.

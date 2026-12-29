@@ -53,6 +53,11 @@ check "csv to tsv" "$bin" convert t.csv --to tsv
 check "a quoted comma stays in one field" sh -c 'grep -q "$(printf "ada\tx,y")" t.tsv'
 check "markdown to html" sh -c '"$0" convert n.md --to html && grep -q "<h1" n.html' "$bin"
 
+check "partial batch reports counts and saves valid files" sh -c '
+  "$0" convert n.md missing.md --to txt 2> report
+  [ "$?" -eq 1 ] && grep -qx "1 saved, 1 failed" report &&
+  grep -Fq "$PWD/missing.md" report && test -s n.txt' "$bin"
+
 check "a missing input fails" exits 1 "$bin" convert nope.srt --to vtt
 check "a missing --to fails" exits 1 "$bin" convert t.csv
 check "an unknown format fails" exits 1 "$bin" convert t.csv --to nope

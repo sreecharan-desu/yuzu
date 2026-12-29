@@ -78,10 +78,14 @@ On Linux and Windows:
 
 ```sh
 yuzu targets file.heic
+yuzu targets --explain photo.png
+yuzu convert notes.md talk.srt --to txt
 yuzu convert --dry-run talk.srt --to vtt
 yuzu convert *.srt --to vtt
 yuzu pick *.png
 ```
+
+Mixed batches offer formats shared by all inputs. The --explain option lists missing tools for each target. Batch conversions write a summary to standard error and keep successful outputs if another file fails.
 
 Use `--dry-run` to check inputs, installed engines and estimated output names before a batch. It reports each problem and exits with an error if any input fails. It does not inspect file contents, run converters or reserve names, so another job can change the final paths.
 

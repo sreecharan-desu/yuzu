@@ -62,7 +62,7 @@ func convertAll(_ files: [URL], to t: Target, runner: Runner) -> (ok: [URL], fai
                 board.succeed(i, out)
                 print("saved \(displayPath(out.path))")
             } catch {
-                board.fail(i, "\(f.lastPathComponent): \(error)")
+                board.fail(i, "\(displayPath(f.path)): \(error)")
             }
         }
     }
@@ -260,6 +260,10 @@ case "convert":
     }
     let r = convertAll(files, to: t, runner: Runner())
     for f in r.failed { FileHandle.standardError.write(Data(("failed " + f + "\n").utf8)) }
+    if files.count > 1 {
+        let summary = "\(r.ok.count) saved, \(r.failed.count) failed\n"
+        FileHandle.standardError.write(Data(summary.utf8))
+    }
     exit(r.failed.isEmpty ? 0 : 1)
 
 case "pick":
