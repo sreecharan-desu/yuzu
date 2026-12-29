@@ -299,6 +299,29 @@ final class RunnerTests: XCTestCase {
         #endif
     }
 
+    func testLinuxZipNeedsInfoZipNotGnuTar() throws {
+        #if os(Windows)
+        throw XCTSkip("Windows tar is bsdtar, which handles zip")
+        #else
+        // GNU tar can't write or read zip. With only tar installed, zip must show as missing, not ready.
+        let tools = Tools(paths: ["tar": "/usr/bin/tar"])
+        let scratch = FileManager.default.temporaryDirectory
+        let folder = scratch.appendingPathComponent("yuzu-zipcheck-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        XCTAssertEqual(Planner.plan(folder, to: .zip, dest: URL(fileURLWithPath: "/x/f.zip"), scratch: scratch, tools: tools), .missing("zip"))
+        XCTAssertFalse(Planner.readyTargets(for: folder, tools: tools).contains(.zip))
+        XCTAssertTrue(Planner.readyTargets(for: folder, tools: tools).contains(.tgz))
+
+        let zip = URL(fileURLWithPath: "/x/a.zip")
+        XCTAssertEqual(Planner.plan(zip, to: .extract, dest: URL(fileURLWithPath: "/x/a contents"), scratch: scratch, tools: tools), .missing("unzip"))
+        XCTAssertEqual(Planner.plan(zip, to: .tgz, dest: URL(fileURLWithPath: "/x/a.tar.gz"), scratch: scratch, tools: tools), .missing("unzip"))
+        XCTAssertNil(tools.zipReader)
+        XCTAssertNil(tools.zipWriter)
+        #endif
+    }
+
     func testFolderToZip() throws {
         let tools = Tools.detect()
         guard tools.zipWriter != nil else { throw XCTSkip("zip not installed") }

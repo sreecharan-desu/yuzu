@@ -177,9 +177,22 @@ public struct Tools: Sendable {
 
     public var office: String? { paths["soffice"] ?? paths["libreoffice"] }
 
-    /// zip unpacker: Info-ZIP when present, otherwise tar (built into Windows).
-    public var zipReader: String? { paths["unzip"] ?? paths["tar"] }
-    public var zipWriter: String? { paths["zip"] ?? paths["tar"] }
+    /// zip unpacker: Info-ZIP when present, otherwise tar on Windows, where tar is bsdtar.
+    public var zipReader: String? {
+        #if os(Windows)
+        return paths["unzip"] ?? paths["tar"]
+        #else
+        return paths["unzip"]
+        #endif
+    }
+
+    public var zipWriter: String? {
+        #if os(Windows)
+        return paths["zip"] ?? paths["tar"]
+        #else
+        return paths["zip"]
+        #endif
+    }
 
     public static func searchDirectories(env: [String: String]) -> [String] {
         var dirs = (env["PATH"] ?? env["Path"] ?? "").split(separator: Platform.pathSeparator).map(String.init)

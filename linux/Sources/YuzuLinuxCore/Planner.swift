@@ -250,9 +250,12 @@ public enum Planner {
         if let unzip = tools.path("unzip") {
             return [Command(unzip, ["-q", "-d", dest, "--", archive])]
         }
+        #if os(Windows)
+        // Windows tar is bsdtar, which reads zip. GNU tar on Linux does not.
         if let tar = tools.path("tar") {
             return [Command(tar, tarExtractArgs(archive: archive, dest: dest))]
         }
+        #endif
         return nil
     }
 
@@ -264,9 +267,14 @@ public enum Planner {
             if let z = tools.path("zip") {
                 return [Command(z, ["-qr", "-X", dest.path, "-x", "*.DS_Store", "--", item], cwd: cwd)]
             }
+            #if os(Windows)
             guard let tar = tools.path("tar") else { return nil }
             // bsdtar writes zip when the destination ends in .zip and -a is set.
             return [Command(tar, ["-a", "-cf", dest.path, "--exclude", ".DS_Store", "--", item], cwd: cwd)]
+            #else
+            // GNU tar's -a ignores .zip and writes a plain tar, so Linux needs Info-ZIP.
+            return nil
+            #endif
         case .tar, .tgz:
             guard let tar = tools.path("tar") else { return nil }
             return [Command(tar, [t == .tgz ? "-czf" : "-cf", dest.path, "--", item], cwd: cwd)]

@@ -7,6 +7,11 @@ let platform = "windows"
 let platform = "linux"
 #endif
 let version = "\(YuzuVersion.marketing)-\(platform)"
+#if os(Windows)
+let builtIn = "subtitles, markdown, csv and zip work with no extra engines."
+#else
+let builtIn = "subtitles, markdown and csv work with no extra engines. zip uses zip and unzip."
+#endif
 let usage = """
 yuzu \(version), convert files and save the result next to the original.
 
@@ -20,7 +25,7 @@ usage:
   yuzu doctor                            show engines, and exit 1 if a conversion engine is missing
   yuzu --version
 
-nothing is uploaded. subtitles, markdown, csv and zip work with no extra engines.
+nothing is uploaded. \(builtIn)
 other formats use engines already on the machine (ffmpeg, imagemagick, pandoc, libreoffice, poppler).
 libreoffice is optional. office files and pdf export need writer, calc, and impress.
 """
