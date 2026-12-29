@@ -15,12 +15,21 @@ enum SubtitleEngine {
         case .vtt:
             out = "WEBVTT\n\n" + cues.map { c in "\(stamp(c.start, ".")) --> \(stamp(c.end, "."))\n\(c.text)\n" }.joined(separator: "\n")
         case .txt:
-            out = cues.map { $0.text.replacing(/<[^>]+>/, with: "") }.joined(separator: "\n") + "\n"
+            out = cues.map { transcript($0.text) }.joined(separator: "\n") + "\n"
         default: throw YuzuError.unsupported("\(t.title) is not available for subtitles.")
         }
         let dest = OutputNamer.destination(for: src, ext: t.ext)
         try out.write(to: dest, atomically: true, encoding: .utf8)
         return dest
+    }
+
+    private static func transcript(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)</?(?:b|i|u|s|font|ruby|rt|c|v|lang)(?:[.\s][^>]*)?>|<[\d:.]+:[\d:.]+>"#,
+                                  with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     static func parse(_ text: String) -> [Cue] {

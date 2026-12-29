@@ -7,6 +7,15 @@ public enum Subtitles {
         public init(start: Double, end: Double, text: String) { self.start = start; self.end = end; self.text = text }
     }
 
+    private static func transcript(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)</?(?:b|i|u|s|font|ruby|rt|c|v|lang)(?:[.\s][^>]*)?>|<[\d:.]+:[\d:.]+>"#,
+                                  with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
     public static func parse(_ text: String) -> [Cue] {
         let input = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         let normalized = input.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -56,7 +65,7 @@ public enum Subtitles {
         case .vtt:
             return "WEBVTT\n\n" + cues.map { c in "\(stamp(c.start, ".")) --> \(stamp(c.end, "."))\n\(c.text)\n" }.joined(separator: "\n")
         case .txt:
-            return cues.map { $0.text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression) }
+            return cues.map { transcript($0.text) }
                 .joined(separator: "\n") + "\n"
         default: return nil
         }

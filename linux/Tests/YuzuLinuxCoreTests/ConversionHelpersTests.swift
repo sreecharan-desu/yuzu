@@ -146,6 +146,11 @@ final class OutputNamerConversionTests: XCTestCase {
 }
 
 final class SubtitleConversionTests: XCTestCase {
+    func testSubtitleTranscript() {
+        let cue = Subtitles.Cue(start: 0, end: 2, text: "<v Sue>1 < 2 &amp; 3 > 2 <i>&lt;yes&gt;</i>")
+        XCTAssertEqual(Subtitles.render([cue], as: .txt), "1 < 2 & 3 > 2 <yes>\n")
+    }
+
     func testSubtitleNotes() {
         let cues = Subtitles.parse("WEBVTT\n\nNOTE draft\n00:00 --> 00:01\nomit\n\n00:03 --> 00:05\nkeep")
         XCTAssertEqual(cues.map(\.text), ["keep"])
