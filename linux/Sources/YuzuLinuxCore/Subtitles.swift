@@ -23,15 +23,22 @@ public enum Subtitles {
     }
 
     public static func seconds(_ s: String) -> Double? {
-        let parts = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        let parts = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":", omittingEmptySubsequences: false)
         guard (2...3).contains(parts.count) else { return nil }
         var total = 0.0
-        for p in parts { guard let v = Double(p) else { return nil }; total = total * 60 + v }
+        for (index, part) in parts.enumerated() {
+            let fields = part.split(separator: ".", omittingEmptySubsequences: false)
+            guard fields.count == 1 || (index == parts.count - 1 && fields.count == 2),
+                  fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  let value = Double(part), index == 0 || value < 60 else { return nil }
+            total = total * 60 + value
+        }
+        guard Int(exactly: (total * 1000).rounded()) != nil else { return nil }
         return total
     }
 
     public static func stamp(_ t: Double, _ sep: String) -> String {
-        let ms = Int((t * 1000).rounded())
+        let ms = Int(exactly: (t * 1000).rounded()) ?? 0
         func pad(_ n: Int, _ w: Int) -> String { let s = String(n); return String(repeating: "0", count: max(0, w - s.count)) + s }
         return "\(pad(ms / 3_600_000, 2)):\(pad((ms / 60_000) % 60, 2)):\(pad((ms / 1000) % 60, 2))\(sep)\(pad(ms % 1000, 3))"
     }

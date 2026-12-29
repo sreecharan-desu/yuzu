@@ -146,6 +146,12 @@ final class OutputNamerConversionTests: XCTestCase {
 }
 
 final class SubtitleConversionTests: XCTestCase {
+    func testSubtitleInvalidTimes() {
+        for time in ["00:nan", "00:inf", "00:60", "-1:00", "1::03", "999999999999999999:00"] {
+            XCTAssertNil(Subtitles.seconds(time), time)
+        }
+    }
+
     func testVttInputParsesAndRendersSrt() {
         let vtt = "WEBVTT\n\n00:00:00.500 --> 00:00:01.000\nfirst\n\n00:00:02.000 --> 00:00:03.500\nsecond line\n"
         let cues = Subtitles.parse(vtt)

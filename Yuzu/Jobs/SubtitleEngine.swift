@@ -39,15 +39,22 @@ enum SubtitleEngine {
     }
 
     static func seconds(_ s: String) -> Double? {
-        let parts = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        let parts = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":", omittingEmptySubsequences: false)
         guard (2...3).contains(parts.count) else { return nil }
         var total = 0.0
-        for p in parts { guard let v = Double(p) else { return nil }; total = total * 60 + v }
+        for (index, part) in parts.enumerated() {
+            let fields = part.split(separator: ".", omittingEmptySubsequences: false)
+            guard fields.count == 1 || (index == parts.count - 1 && fields.count == 2),
+                  fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  let value = Double(part), index == 0 || value < 60 else { return nil }
+            total = total * 60 + value
+        }
+        guard Int(exactly: (total * 1000).rounded()) != nil else { return nil }
         return total
     }
 
     static func stamp(_ t: Double, _ sep: String) -> String {
-        let ms = Int((t * 1000).rounded())
+        let ms = Int(exactly: (t * 1000).rounded()) ?? 0
         return String(format: "%02d:%02d:%02d\(sep)%03d", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
     }
 }
